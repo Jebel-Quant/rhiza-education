@@ -4,7 +4,7 @@ Once Rhiza is set up, you largely stop thinking about it — until it is time to
 
 ## How updates reach your project
 
-There is no automated CI job that materialises template files into your repo. Template file changes are applied when a human asks for them — normally by running `/rhiza:update` in Claude Code. What you receive automatically is a *signal* that a new template version exists, and there are two ways that signal arrives; a third section below covers driving the sync without Claude Code at all.
+There are three routes, and all of them end in the same kind of PR: the bumped `ref:` plus the changed template-owned files, and nothing else. They share the same sync code, so they differ only in who starts the sync.
 
 **1. You run `/rhiza:update` yourself**
 
@@ -19,18 +19,18 @@ You can run it whenever you like. To check first whether you are behind the late
 
 Note what is *not* on that list: `/rhiza:update` runs no quality gates, produces no scorecard, and files no issues. The sync stays single-purpose so that exactly one code path writes template files. When you want the repo scored — before or after an update — run `/rhiza:quality`, which is built for it.
 
-**2. Renovate opens a `ref:` bump PR**
+**2. The daily sync workflow opens the PR for you (GitHub)**
 
-Renovate watches the `ref: vX.Y.Z` line in your `.rhiza/template.yml`. When the template repository publishes a new release, Renovate opens a PR that bumps your `ref` to the new version — for example, changing `ref: v1.7.3` to `ref: v1.8.0`.
+Since template v1.12.0 the `github` bundle ships `.github/workflows/rhiza_sync.yml`. Once a day it compares your `ref:` with the template's newest release. If you are behind, it runs the same sync scripts `/rhiza:update` uses and opens a PR from `rhiza/sync-<tag>`. That PR is a full update, not a reminder. Major version bumps are left for you to run by hand, and an existing branch for the same release is never duplicated. The workflow needs a `GH_PAT` secret, because `GITHUB_TOKEN` can neither push workflow changes nor trigger CI on the PR it opens. [Lesson 9](./09-renovate.md) covers the setup.
 
-This PR is a **notification only**. Merging it changes one line in `template.yml`, but it does *not* apply the new template files — there is no sync workflow to do that. Treat the Renovate PR as a prompt: a new template version is available. When you are ready to adopt it, run `/rhiza:update`, which bumps the ref and materialises the changed files together in a single reviewable PR.
+> **Older material describes a Renovate "notification" PR here.** Up to template v1.11.x the `renovate` bundle watched the `ref:` line and opened a one-line PR that applied no files, which you then followed with `/rhiza:update`. That manager was removed when the sync workflow arrived. If you still see such PRs, your `renovate.json` predates v1.12.0.
 
 **3. Neither: `rhiza-task update`**
 
-The sync itself is not the slash command's to own. Since `rhiza-task` v1.5.0 the same four steps are a task, so a `Makefile`, a shell script or a CI job can drive them with no LLM in the loop:
+The sync itself does not belong to either of the above. Since `rhiza-task` v1.5.0 the same four steps are a task, so a `Makefile`, a shell script or a CI job can drive them with no LLM in the loop. On GitLab, which has no sync workflow yet, this is the piece to schedule:
 
 ```bash
-TEMPLATE_REF=v1.8.0 uv run rhiza-task update
+TEMPLATE_REF=v1.14.2 uv run rhiza-task update
 ```
 
 It bumps the pointer if you gave it a ref, syncs, resolves conflicts by taking the template's side, and stages exactly the delivered paths — then stops, leaving the commit to you and printing the command that commits precisely that set. This is the *same code path* `/rhiza:update` drives; what the command adds on top is working out which ref to move to and writing the PR body. [Lesson 11](./11-the-rhiza-ecosystem.md) covers the task, and the plugin's headless guide covers the underlying scripts.
@@ -69,6 +69,18 @@ Occasionally an update will run into a conflict — usually because you edited a
 2. **Keep your local version and exclude the file**: Add the file to `exclude:` in `template.yml` so future updates skip it, then keep your version.
 3. **Merge both sets of changes manually**: Edit the file to incorporate what you need from both the template and your local version, then push to the PR branch.
 
+### A file the template wants, but has never owned
+
+A conflict means a file *both* sides changed. A **collision** is something else: the template wants to deliver a path that already exists in your repo and that `.rhiza/template.lock` does not list. This is typical when you adopt an existing project, which may already have its own `ruff.toml` or `.github/workflows/ci.yml`. It also happens when a new template release adds a file you happen to have.
+
+Up to rhiza-claude v0.17.x the sync wrote over such a file. **Since v1.0.0 it refuses.** The check runs against the lock before anything is written. A path absent from the lock counts as unmanaged even when its bytes already match upstream. Every collision is reported together, and the sync stops with no template files and no lock written. Pick one of three ways out:
+
+- **Move your file**, if the template's version should win and yours lives on elsewhere.
+- **Exclude the destination** in `template.yml`, if the file is yours to keep (Lesson 10).
+- **Transfer ownership explicitly**, with `--adopt-unmanaged` on the headless `sync.py`. It replaces the colliding files and records them in the lock, so later syncs treat them like any other managed file. It is opt-in on purpose and covers every reported collision in that run. Directories that block a template file are never replaced recursively.
+
+The daily sync workflow and `rhiza-task update` drive the same scripts, so they stop on a collision in the same way. A sync PR that never appears for a release, while the workflow log names a set of paths, is usually this.
+
 The cleanest long-term approach is to avoid editing template-managed files directly. Since template v1.5.0 the `check-managed-files` hook makes that hard to do by accident: it refuses a commit that touches a path the lock records, and tells you what to do instead. `/rhiza:update`'s own sync commit bypasses it, since that commit is precisely the one allowed to write those files. If you need custom behaviour, use the extension points described in Lesson 10.
 
 > **Crossing v1.4.0.** An update that spans template v1.3.x → v1.4.0 or later is the one that is not routine. The synced make layer (`Makefile`, `.rhiza/rhiza.mk`, `.rhiza/make.d/`) and the synced check suite (`.rhiza/tests/`) are deleted, and their settings have to be carried across by hand into `[tool.rhiza-task]` — `SOURCE_FOLDER` becomes `source-folder`, `TYPECHECKER` becomes `typechecker`, and so on. Anything a repo had appended to its `Makefile` moves to `local.mk`. Read the diff on that one rather than skimming it; every later update goes back to being routine.
@@ -85,4 +97,4 @@ This bumps your `ref:` to the latest release, syncs the changed files, resolves 
 
 ---
 
-**Next:** [Lesson 9 — Renovate](./09-renovate.md)
+**Next:** [Lesson 9 — Staying Current: the Sync Workflow and Renovate](./09-renovate.md)

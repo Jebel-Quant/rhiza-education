@@ -59,13 +59,15 @@ These live in [`rhiza/docs/`](https://github.com/Jebel-Quant/rhiza/tree/main/doc
 | [development/PAPER.md](https://github.com/Jebel-Quant/rhiza/blob/main/docs/development/PAPER.md) | `github-paper` | The LaTeX layout the `paper` task and its workflow expect |
 | [development/VSCODE_EXTENSIONS.md](https://github.com/Jebel-Quant/rhiza/blob/main/docs/development/VSCODE_EXTENSIONS.md) | `vscode` | The recommended editor extension set |
 | [guides/BOOK.md](https://github.com/Jebel-Quant/rhiza/blob/main/docs/guides/BOOK.md) | `book` | The MkDocs documentation site, its reports, and the coverage badge |
+| [guides/CI_PROFILES.md](https://github.com/Jebel-Quant/rhiza/blob/main/docs/guides/CI_PROFILES.md) | `github-tests` | `lean` / `standard` / `comprehensive`: what runs on a PR under each, the per-workflow table, and re-applying the ruleset |
+| [.github/CONFIG.md](https://github.com/Jebel-Quant/rhiza/blob/main/bundles/github/.github/CONFIG.md) | `github` | Every secret and variable the shipped workflows read: `GH_PAT` for the daily sync, `RELEASE_PUBLISHER`, `RHIZA_SETUP_ENABLED` |
 | [lfs/LFS.md](https://github.com/Jebel-Quant/rhiza/blob/main/docs/lfs/LFS.md) | `lfs` | Git LFS setup for repos carrying large files |
 
 ---
 
 ## Command reference
 
-Each command has a dedicated page on the [rhiza-claude docs site](https://jebel-quant.github.io/rhiza-claude/). The ten below are the complete set as of `v0.14.0`. Note the URL path: since `v0.7.0` the commands ship as **skills**, and the docs moved from `/commands/` to `/skills/` with them — old bookmarks will 404.
+Each command has a dedicated page on the [rhiza-claude docs site](https://jebel-quant.github.io/rhiza-claude/). The eleven below are the complete set as of `v1.0.0`; the same commands ship as a portable skill bundle for other agents ([other-agents](https://jebel-quant.github.io/rhiza-claude/other-agents/)). Note the URL path: since `v0.7.0` the commands ship as **skills**, and the docs moved from `/commands/` to `/skills/` with them — old bookmarks will 404.
 
 | Document | Command | What it covers |
 |----------|---------|---------------|
@@ -76,6 +78,7 @@ Each command has a dedicated page on the [rhiza-claude docs site](https://jebel-
 | [release](https://jebel-quant.github.io/rhiza-claude/skills/release/) | `/rhiza:release` | Offer the legal next versions as a table, bump every declared location, regenerate `CHANGELOG.md`, open a release PR, wait for its merge and tag the merged commit — one run since `v0.14.0` |
 | [status](https://jebel-quant.github.io/rhiza-claude/skills/status/) | `/rhiza:status` | Validate the config and report the lock; `--files` for a tree, `--check` for whether you are behind |
 | [remote](https://jebel-quant.github.io/rhiza-claude/skills/remote/) | `/rhiza:remote` | Read CI on the origin for the open pull/merge requests, reproduce the red ones locally, and push fixes to their branches |
+| [fix](https://jebel-quant.github.io/rhiza-claude/skills/fix/) | `/rhiza:fix` | Triage the open issues and open one PR per issue that has exactly one right fix; report the rest with a recommendation |
 | [completions](https://jebel-quant.github.io/rhiza-claude/skills/completions/) | `/rhiza:completions` | Install shell completions for the tasks the repo's pinned `rhiza-task` exposes |
 | [detach](https://jebel-quant.github.io/rhiza-claude/skills/detach/) | `/rhiza:detach` | Delete every file the lock records and the lock itself; destructive, prompts unless `--force` |
 | [maffay](https://jebel-quant.github.io/rhiza-claude/skills/maffay/) | `/rhiza:maffay` | A bonmot from a random Peter Maffay song |

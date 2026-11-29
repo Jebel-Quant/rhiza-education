@@ -166,11 +166,11 @@ Rhiza's templates set the minimal permissions needed for each workflow.
 A typical Rhiza-managed project has this release flow:
 
 1. Developer runs `/rhiza:release` in Claude Code. It offers the legal next semantic versions derived from the conventional commits since the last tag (via git-cliff), writes the chosen one into every location the repo declares under `[tool.bumpversion]`, regenerates `CHANGELOG.md`, and opens a **release PR**. No tag yet.
-2. Developer reviews the PR, watches the checks, and merges it. That merge is the release decision.
-3. Developer runs `/rhiza:release` again. It recognises from the repo's state that it is in phase B, tags the merged commit, and pushes the tag.
-4. The tag push triggers the `rhiza_release.yml` workflow, which builds a wheel, publishes to PyPI using OIDC Trusted Publishing (no token stored), and creates a GitHub Release.
+2. The PR's checks run, and it merges once branch protection allows. The command hands the merge to the forge with auto-merge and **waits**. If a reviewer is required, their approval is the release decision.
+3. Once the bump lands on the default branch, the same run tags *the commit that actually landed*, by SHA, and pushes the tag. If the wait runs out first, the PR is left open with no tag, and running `/rhiza:release` again finishes the job.
+4. The tag push triggers the `rhiza_release.yml` workflow. It builds the distributions, validates them with `dist-check` (Lesson 3), publishes them (to PyPI using OIDC Trusted Publishing by default, so no token is stored), and creates a GitHub Release.
 
-The two-phase split is forced by squash-merge: a tag has to point at a commit that exists on the branch you publish from, and a squash-merge replaces the branch's commits with a new one — so the commit worth tagging does not exist until the human merges.
+The wait in step 2 is forced by squash-merge: a tag has to point at a commit that exists on the branch you publish from, and a squash-merge replaces the branch's commits with a new one, so the commit worth tagging does not exist until the merge happens. Lesson 11 covers how the command bridges that within a single run.
 
 Every step is audited in the Actions tab. If a publish fails, the log shows exactly why.
 
@@ -182,7 +182,7 @@ Rhiza's template bundles wire all of this up so you do not have to:
 |--------|-----------------|
 | `core` | The `Makefile` front door, which pins the `rhiza-task` CLI that holds the tasks — language-neutral, so CI can ask for `install` without knowing the language |
 | `python-core` | The Python layer that fills those tasks in: virtualenv, ruff, bandit, deptry, pytest and coverage config (`rust-core` and `go-core` are the equivalents for Rust and Go) |
-| `github` | Workflow files: CI, release, CodeQL, scorecard, and quality review |
+| `github` | Repository-level workflows: release, scorecard, the weekly dependency check, and the daily template sync |
 | `github-tests` | The CI, CodeQL and benchmark workflow stubs, and coverage badge publishing |
 | `book` | Documentation site, notebooks, and Pages deployment |
 | `github-book` | The workflow that publishes it |

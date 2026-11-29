@@ -21,7 +21,7 @@ When configuring your `template.yml`, replace the `github` bundle with `gitlab`:
 ```yaml
 # .rhiza/template.yml
 repository: Jebel-Quant/rhiza
-ref: v1.8.0
+ref: v1.14.2
 language: python
 
 templates:
@@ -36,7 +36,7 @@ Or, more simply, use the `gitlab-project` profile, which expands to exactly the 
 
 ```yaml
 repository: Jebel-Quant/rhiza
-ref: v1.8.0
+ref: v1.14.2
 language: python
 
 profiles:
@@ -59,10 +59,10 @@ After syncing, your project will have:
   rhiza_book.yml                 # Documentation (deploys to GitLab Pages)
   rhiza_release.yml              # Release and PyPI publishing
   rhiza_renovate.yml             # Renovate dependency updates
-  rhiza_weekly.yml               # Weekly dependency-compatibility and link checks
+  rhiza_weekly.yml               # Weekly dependency-compatibility, link and lock-file advisory checks
 ```
 
-There is no `rhiza_sync.yml` — GitLab has no automated template-sync pipeline any more than GitHub does. Template updates are applied by running `/rhiza:update`. Commit hooks run locally via [rhiza-hooks](https://github.com/Jebel-Quant/rhiza-hooks), through `prek`, rather than as a CI workflow.
+**There is no `rhiza_sync.yml` here, and this is now a real difference between the platforms.** Since template v1.12.0 the GitHub `github` bundle ships a daily workflow that opens a PR for each new template release ([Lesson 9](./09-renovate.md)). GitLab has no counterpart yet, so template updates on GitLab still start with a person running `/rhiza:update`, or with a scheduled job you write yourself around `rhiza-task update` (see below). Commit hooks run locally via [rhiza-hooks](https://github.com/Jebel-Quant/rhiza-hooks), through `prek`, rather than as a CI workflow.
 
 GitLab also has a `gitlab-quality-review` overlay — an opt-in advisory Claude design review of merge-request diffs, the counterpart to `github-quality-review`. It is in no profile; add the bundle if you want it.
 
@@ -74,22 +74,22 @@ Set these in your GitLab project under **Settings > CI/CD > Variables**:
 
 | Variable | Required for | Notes |
 |----------|-------------|-------|
-| `PAT_TOKEN` | Renovate MRs | A Project or Group Access Token with `api` scope. GitLab's `CI_JOB_TOKEN` cannot create merge requests, so without `PAT_TOKEN` the `rhiza_renovate.yml` job runs but no MR is opened. |
+| `RENOVATE_TOKEN` | Renovate MRs | A **Project** Access Token (not a personal one) with `api`, `read_repository` and `write_repository` scopes. GitLab's `CI_JOB_TOKEN` cannot create merge requests, so the `rhiza_renovate.yml` job stops with an error when `RENOVATE_TOKEN` is unset. |
 | `PYPI_TOKEN` | Release workflow | Your PyPI API token. GitLab uses token-based authentication; OIDC Trusted Publishing is a GitHub-only feature. |
 
 Mark both as **Masked** in the variable settings so they are not exposed in pipeline logs.
 
 ## Keeping the template up to date
 
-There is no scheduled sync pipeline on GitLab (or on GitHub). To pull the latest template changes into your project, run `/rhiza:update` from Claude Code — it works identically regardless of platform, bumps the `ref:`, applies the changed files, and opens a merge request containing only template-owned files. It produces no scorecard; if you want the repo scored, run `/rhiza:quality` separately. Run `/rhiza:status --check` any time to see whether your pinned `ref:` is behind the latest release.
+GitLab has no scheduled sync pipeline (GitHub has had one since template v1.12.0). To pull the latest template changes into your project, run `/rhiza:update` from Claude Code. It works identically regardless of platform: bumps the `ref:`, applies the changed files, and opens a merge request containing only template-owned files. It produces no scorecard; if you want the repo scored, run `/rhiza:quality` separately. Run `/rhiza:status --check` any time to see whether your pinned `ref:` is behind the latest release.
 
-Renovate (via the shipped `rhiza_renovate.yml` job) still opens a merge request bumping the `ref:` when a new template release is tagged, but that MR is only a notification that a new version exists — you apply the actual file changes with `/rhiza:update`.
+**Don't wait for a Renovate MR to tell you.** Up to template v1.11.x the `renovate` bundle opened a `ref:` bump merge request as a notification of each new release. That manager was removed when GitHub got its sync workflow, and GitLab lost the notification with it. If you want the reminder back without an agent in the loop, schedule `rhiza-task update` in a pipeline of your own: it bumps the ref, syncs, resolves conflicts upstream-side and stages exactly the delivered files, and leaves the commit and the MR to you. Keep that job in a repo-owned file, not in a template-owned `.gitlab/workflows/` file, or the next sync will overwrite it.
 
 ## Key differences from the GitHub setup
 
 **Merge request creation**
 
-On GitHub, Renovate and the release automation open pull requests using the built-in `GITHUB_TOKEN`. On GitLab, creating a merge request from CI requires a `PAT_TOKEN` with API scope. If this token is not set, the `rhiza_renovate.yml` job still runs but will not open an MR — you will need to create one manually from the resulting branch.
+On GitHub the automation that opens pull requests, Renovate's app and the daily sync, runs with its own credentials or a `GH_PAT` secret. On GitLab, creating a merge request from CI requires a Project Access Token: the `rhiza_renovate.yml` job reads it as `RENOVATE_TOKEN` and fails fast when it is missing. (Older material, including the template's own GitLab README, calls this `PAT_TOKEN`; no GitLab job reads that name.)
 
 **PyPI publishing**
 
@@ -105,7 +105,7 @@ The GitHub CI workflow uses a fully dynamic matrix (Python versions are read fro
 
 ## Renovate on GitLab
 
-The `renovate` bundle works on GitLab too. Renovate supports GitLab natively and will open merge requests to bump the `ref:` in your `template.yml` when a new template version is released. The configuration in `renovate.json` does not need to change.
+The `renovate` bundle works on GitLab too, and `renovate.json` does not need to change. Renovate supports GitLab natively and opens merge requests for your project's Python dependencies, along with the `pytest-rhiza` pin in `[tool.rhiza-task]`. It no longer touches `.rhiza/template.yml`, and it deliberately leaves `.gitlab-ci.yml` and the job images alone. Those are template-owned, so their pins are bumped upstream and arrive through the sync. Since v1.14.0 the GitLab job images themselves are pinned to exact versions and digests.
 
 ---
 

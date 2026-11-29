@@ -25,7 +25,7 @@ Every downstream project has exactly one Rhiza config file. Here is what it look
 ```yaml
 # .rhiza/template.yml
 repository: Jebel-Quant/rhiza   # Which template repo to sync from
-ref: v1.8.0                      # Which version of the template to use
+ref: v1.14.2                     # Which version of the template to use
 language: python                 # Which language layer this repo uses
 
 profiles:                         # Curated bundle preset (recommended)
@@ -49,7 +49,7 @@ Listing every file path in `include` by hand gets tedious. Rhiza provides **bund
 
 **`core` and the language layers.** Since v1.3.0, `core` is deliberately language-neutral: a thin `Makefile` front door, editor and changelog config, and `uv`/`uvx` as a tool runner. It defines no `install` and no `all`, so it is not a working repo on its own. Exactly one **language layer** supplies those, which is what lets a shared CI workflow ask for `install` without knowing what language it is building.
 
-> **The tasks are no longer synced.** Up to v1.3.x, `core` shipped `.rhiza/rhiza.mk` plus a `make.d/` fragment per feature — around 1,500 lines of make copied into every consumer. Since **v1.4.0** those live in a pinned Python package, [`rhiza-task`](https://github.com/Jebel-Quant/rhiza-task), run per invocation by `uvx`. The documented interface is `uv run rhiza-task <task>`; the `Makefile` that `core` still ships is a 71-line compatibility shim that pins `RHIZA_TASK`, bootstraps `uv` if the runner has none, and forwards every unmatched target to the CLI. `make test` still works — because `test` is a *task*, not because anything in the file mentions it. The reasoning is [ADR-0011](https://github.com/Jebel-Quant/rhiza/blob/main/docs/adr/0011-replace-the-synced-make-layer-with-a-pinned-cli.md), which supersedes ADR-0004.
+> **The tasks are no longer synced.** Up to v1.3.x, `core` shipped `.rhiza/rhiza.mk` plus a `make.d/` fragment per feature — around 1,500 lines of make copied into every consumer. Since **v1.4.0** those live in a pinned Python package, [`rhiza-task`](https://github.com/Jebel-Quant/rhiza-task), run per invocation by `uvx`. The documented interface is `uv run rhiza-task <task>`; the `Makefile` that `core` still ships is a 75-line compatibility shim that pins `RHIZA_TASK`, bootstraps `uv` at a pinned `UV_VERSION` if the runner has none, and forwards every unmatched target to the CLI. `make test` still works — because `test` is a *task*, not because anything in the file mentions it. The reasoning is [ADR-0011](https://github.com/Jebel-Quant/rhiza/blob/main/docs/adr/0011-replace-the-synced-make-layer-with-a-pinned-cli.md), which supersedes ADR-0004.
 
 | Bundle | What it includes | Requires |
 |--------|-----------------|----------|
@@ -72,7 +72,7 @@ Listing every file path in `include` by hand gets tedious. Rhiza provides **bund
 | `legal` | Licence headers and IP notice files | — |
 | `renovate` | Automated dependency update config | — |
 
-> **Bundles you may read about elsewhere are gone.** `tests`, `marimo` and `paper` no longer exist as standalone bundles. Their *configuration* moved into the bundle that already owned it — pytest and coverage settings are `python-core`'s, notebooks and the docs site are `book`'s — and their *tasks* were never files to begin with once the make layer retired. LaTeX papers are now the `github-paper` overlay alone. There are **26 bundles** in v1.8.0, down from the longer list earlier material shows.
+> **Bundles you may read about elsewhere are gone.** `tests`, `marimo` and `paper` no longer exist as standalone bundles. Their *configuration* moved into the bundle that already owned it — pytest and coverage settings are `python-core`'s, notebooks and the docs site are `book`'s — and their *tasks* were never files to begin with once the make layer retired. LaTeX papers are now the `github-paper` overlay alone. There are **26 bundles** in v1.14.2, down from the longer list earlier material shows.
 
 **Platform overlay bundles** — layer CI/CD workflows on top of a feature bundle. Each overlay is named `<platform>-<feature>`:
 
@@ -119,11 +119,11 @@ fetch → diff → review → commit
 3. **Review**: If anything changed, a pull request is opened with the diff. Scoring the repo is `/rhiza:quality`'s job, not the sync's.
 4. **Commit**: You review the PR and merge it — or reject it if the change doesn't apply to your project.
 
-This loop is human-initiated. You run `/rhiza:update` in Claude Code, which bumps the `ref` to the latest release, materializes the changed files, resolves conflicts against the template, and opens the PR for you to review. There is no longer an automated CI workflow that materializes template files — a person drives every update.
+Something has to start the loop, and since template v1.12.0 there are two options. You can run `/rhiza:update` in Claude Code, which bumps the `ref` to the latest release, materializes the changed files, resolves conflicts against the template, and opens the PR for you to review. Or, on GitHub, the daily `rhiza_sync.yml` workflow does the same thing on a schedule. Either way a person merges every update: the automation proposes changes and never applies them on its own.
 
 ## Version pinning and automated updates
 
-The `ref:` field in `template.yml` pins your project to a specific version of the template. When the template repo releases a new version, Renovate — a dependency automation tool — detects the new tag and opens a PR in your project that bumps `ref: v1.7.3` to `ref: v1.8.0`. That PR is a *notification* that a newer template exists; merging it no longer triggers a sync on its own. To actually apply the new version, run `/rhiza:update`, which bumps the `ref` and syncs the files in a single reviewable PR.
+The `ref:` field in `template.yml` pins your project to a specific version of the template. When the template repo releases a new version, the `github` bundle's daily sync workflow notices the new tag and opens a PR from `rhiza/sync-<tag>` that bumps `ref: v1.14.1` to `ref: v1.14.2` *and* carries every template file that changed, so the PR is the whole update. Major version bumps are never proposed automatically; for those, and on GitLab, you run `/rhiza:update` yourself. (Earlier releases used Renovate for this, as a one-line notification PR that applied no files. Lesson 9 explains why that changed.)
 
 This gives you **opt-in updates**: the template can evolve quickly without forcing changes on you, but you can easily stay current when you choose to.
 

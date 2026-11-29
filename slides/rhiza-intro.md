@@ -196,7 +196,7 @@ The sync is not a bulldozer. It is a proposal.
 
 ```yaml
 repository: Jebel-Quant/rhiza   # Which template repo to sync from
-ref: v1.8.0                      # Which version (pinned tag — recommended)
+ref: v1.14.2                     # Which version (pinned tag — recommended)
 language: python                 # Which language layer (python / rust / go)
 
 profiles:                         # Curated bundle preset (recommended)
@@ -222,7 +222,7 @@ One file. That's all Rhiza needs.
 | `book` | Docs site, notebooks, coverage badge |
 | `docker` | Dockerfile and container configuration |
 | `presentation` | Slide generation from Markdown (Marp) |
-| `renovate` | Automated dependency update config |
+| `renovate` | Update PRs for your own Python dependencies |
 
 `core` defines no `install` and no `all` — a **language layer** (`python-core`, `rust-core`, `go-core`) supplies them. Pick exactly one.
 
@@ -255,25 +255,25 @@ Run it on demand with **`/rhiza:update`** in Claude Code — it bumps the `ref`,
 
 ---
 
-## Renovate — closing the loop
+## The daily sync — closing the loop
 
-Without Renovate, the `ref:` pin is frozen. Projects drift behind the template silently.
+Without something watching it, the `ref:` pin is frozen. Projects drift behind the template silently.
 
 <div style="display:flex;flex-direction:column;gap:0.45em;margin:0.9em 0;font-size:0.93em;">
   <div style="background:#eaf4fc;border-left:4px solid #2e86c1;border-radius:0 7px 7px 0;padding:0.6em 1.1em;">
-    template repo publishes <strong>v1.8.0</strong>
+    template repo publishes <strong>v1.14.2</strong>
   </div>
-  <div style="padding-left:1.1em;color:#2e86c1;">↓</div>
+  <div style="padding-left:1.1em;color:#2e86c1;">↓ <span style="color:#888;font-size:0.88em;">next 06:00 UTC</span></div>
   <div style="background:#eaf4fc;border-left:4px solid #2e86c1;border-radius:0 7px 7px 0;padding:0.6em 1.1em;">
-    Renovate opens PR: <code>ref: v1.7.3 → v1.8.0</code> &nbsp;<span style="color:#888;">(a notification — one line diff)</span>
+    <code>rhiza_sync.yml</code> opens PR from <code>rhiza/sync-v1.14.2</code>: ref bump <strong>+ every changed template file</strong>
   </div>
-  <div style="padding-left:1.1em;color:#2e86c1;">↓ <span style="color:#888;font-size:0.88em;">you run <code>/rhiza:update</code></span></div>
+  <div style="padding-left:1.1em;color:#2e86c1;">↓ <span style="color:#888;font-size:0.88em;">you review</span></div>
   <div style="background:#eaf4fc;border-left:4px solid #2e86c1;border-radius:0 7px 7px 0;padding:0.6em 1.1em;">
-    <code>/rhiza:update</code> applies the new CI files, linting config, etc. in a PR
+    merge — or close it and stay where you are
   </div>
 </div>
 
-Two separate steps: **should we upgrade?** (the ref-bump PR) then **here's what changed** (the `/rhiza:update` PR).
+One PR per release, never a major bump, never on a branch ref. Renovate now only handles your *own* Python dependencies.
 Opt-in per repo. Systematic across the organisation.
 
 ---
@@ -317,7 +317,7 @@ After syncing with the `github-project` profile (`core + python-core + github + 
 .github/workflows/rhiza_release.yml     ← Build + publish to PyPI on a tag
 .pre-commit-config.yaml                 ← Local commit hooks (rhiza-hooks, run by prek)
 ruff.toml                               ← Linting config
-Makefile                                ← 71-line shim: pins RHIZA_TASK, forwards to it
+Makefile                                ← 75-line shim: pins RHIZA_TASK, forwards to it
 .python-version                         ← Pinned Python version
 .editorconfig                           ← Editor consistency
 ```
@@ -369,6 +369,8 @@ The PR description usually explains what changed at a high level.
 | Your own `make` targets | `local.mk` — `-include`d, never synced |
 | How a task behaves (folders, typechecker, thresholds) | `[tool.rhiza-task]` in `pyproject.toml` |
 | A native binary every gate needs | Executable `local-setup.sh` at the repo root |
+| Private deps in CI · a non-PyPI publisher | `.github/actions/rhiza-setup/` · `.github/actions/release-publish/` |
+| Fewer CI minutes per PR | `[tool.rhiza.ci] profile = "lean"` |
 | A per-developer setting override | `.rhiza/.env` (gitignored) |
 | Permanently own a specific file | Add to `exclude:` in `template.yml` |
 | Custom standards for your whole org | Fork the template repo |
@@ -391,7 +393,7 @@ The PR description usually explains what changed at a high level.
 
 | Tool | What it does |
 |------|-------------|
-| **rhiza-claude** | Claude Code plugin — the `/rhiza:*` command set (`init`, `update`, `quality`, `docs`, `release`, `remote`, `status`, `completions`, `detach`, `maffay`). The primary interface. |
+| **rhiza-claude** | Claude Code plugin (and portable skill bundle) — the `/rhiza:*` command set (`init`, `update`, `quality`, `fix`, `docs`, `release`, `remote`, `status`, `completions`, `detach`, `maffay`). The primary interface. PolyForm Noncommercial since v1.0.0. |
 | **rhiza-task** | The developer tasks as a pinned CLI — what `make test` actually runs |
 | **pytest-rhiza** | The repository conformance checks, as a pytest plugin |
 | **rhiza-hooks** | Commit hooks (run via `prek`): validate config, check version consistency |
@@ -410,9 +412,9 @@ The PR description usually explains what changed at a high level.
 | `simulator` | Stanford CVXGRP | `github-project` + `legal` |
 | `jsharpe` | tschm | `github-project` + `legal` |
 | `chebpy` | chebpy | `github-project` + `devcontainer` + `github-paper` |
-| `loman` | Janus Henderson | `github-project` + `devcontainer` — caught up, legacy key names |
+| `loman` | Janus Henderson | `github-project` + `devcontainer` + `github-devcontainer` |
 
-All four have converged on *profile + a short list of extras*. Loman was the outlier for a long time; the sync that fixed it failed first, because its hand-listed `marimo` and `tests` are names the template no longer has.
+All four have converged on *profile + a short list of extras*. Since the daily sync shipped, most managed repos take a template release within a day of it being tagged.
 
 ---
 
@@ -424,7 +426,7 @@ All four have converged on *profile + a short list of extras*. Loman was the out
 
 3. **The core insight:** treat updates as pull requests, not pushes. Systematic coverage, opt-in per repo.
 
-4. **Setup is four commands.** Ongoing maintenance is reviewing a weekly PR.
+4. **Setup is four commands.** Ongoing maintenance is reviewing the sync PR that turns up after each release.
 
 5. **You stay in control.** `exclude:`, custom extension files, and org forks give full flexibility without fighting the sync.
 

@@ -17,7 +17,7 @@ Developers who are comfortable with Python, git, and basic CI/CD, and want to ad
 
 The curriculum teaches Rhiza through Python, which is where the template is most complete. Since template `v1.3.0` Rhiza is multi-language: `core` is language-neutral and a **language layer** — `python-core`, `rust-core`, or `go-core` — supplies the build and test targets on top of it. Everything about config, bundles, syncing, and the update lifecycle applies unchanged whichever layer you pick; only the toolchain behind the `install` and `test` tasks differs. Hosted CI has not shipped for Rust and Go yet, so those get local-first profiles.
 
-The curriculum is current for **rhiza `v1.8.0`** and **rhiza-claude `v0.14.0`**. Two changes land in this edition: a Python project may now derive its version from the git tag instead of writing it down (Lesson 3), and `/rhiza:release` opens its PR, waits for the merge and tags in a **single run** rather than asking you to invoke it twice (Lesson 11). `rhiza-task` also grew `update` and `test-lowest`, which put the template sync and the dependency-floor gate inside the task graph (Lessons 8 and 11). If you are coming from material written against v1.3.x, the change to read first is still v1.4.0, which retired the synced make layer in favour of the pinned [`rhiza-task`](https://github.com/Jebel-Quant/rhiza-task) CLI; Lessons 5, 10 and 11 cover it.
+The curriculum is current for **rhiza `v1.14.2`** and **rhiza-claude `v1.0.0`**, alongside `rhiza-task` v1.12.0, `pytest-rhiza` v0.7.1 and `rhiza-hooks` v1.3.2. The change to read first in this edition is **how template updates arrive**. On GitHub a daily `rhiza_sync.yml` workflow opens the update PR itself, ref bump and synced files together, and Renovate's job has narrowed to the project's own Python dependencies (Lessons 8 and 9). Note also that rhiza-claude moved to the **PolyForm Noncommercial** licence at v1.0.0 and gained `/rhiza:fix` (Lesson 11). Lesson 10 picks up the new repo-owned extension points: CI profiles, private-dependency setup, custom release publishers and `.rhiza/quality.md`. If you are coming from material written against v1.3.x, the change to read first is still v1.4.0, which retired the synced make layer in favour of the pinned [`rhiza-task`](https://github.com/Jebel-Quant/rhiza-task) CLI; Lessons 5, 10 and 11 cover it.
 
 ## Curriculum
 
@@ -32,8 +32,8 @@ The curriculum is current for **rhiza `v1.8.0`** and **rhiza-claude `v0.14.0`**.
 | 6 | [Getting Started](lessons/06-getting-started.md) | Install Rhiza, initialise a project, and run your first sync |
 | 7 | [Configuring Your Template](lessons/07-configuring-your-template.md) | Anatomy of `template.yml`, bundles, include/exclude patterns |
 | 8 | [The Sync Lifecycle](lessons/08-the-sync-lifecycle.md) | How automated sync PRs work and how to review them |
-| 9 | [Renovate](lessons/09-renovate.md) | How Renovate keeps your `ref:` pin current and why it is essential at scale |
-| 10 | [Customising Safely](lessons/10-customizing-safely.md) | `local.mk`, `[tool.rhiza-task]`, `local-setup.sh` and `exclude:` — extend a project without fighting the sync |
+| 9 | [Staying Current](lessons/09-renovate.md) | The daily sync workflow that opens template-update PRs, and what Renovate still does |
+| 10 | [Customising Safely](lessons/10-customizing-safely.md) | `local.mk`, `[tool.rhiza-task]`, `local-setup.sh`, repo-owned workflow hooks, CI profiles and `exclude:` — extend a project without fighting the sync |
 | 11 | [The Rhiza Ecosystem](lessons/11-the-rhiza-ecosystem.md) | rhiza-claude, rhiza-task, pytest-rhiza, rhiza-hooks, and rhiza-brainbug |
 | 12 | [Further Reading](lessons/12-further-reading.md) | Direct links to every doc file across the Rhiza repos, organised by topic |
 
