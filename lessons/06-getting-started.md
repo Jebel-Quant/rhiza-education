@@ -26,7 +26,7 @@ Rhiza ships as a Claude Code plugin from the `rhiza-claude` marketplace. Inside 
 To pin a specific version, append a git tag when you add the marketplace:
 
 ```
-/plugin marketplace add Jebel-Quant/rhiza-claude#v0.14.0
+/plugin marketplace add Jebel-Quant/rhiza-claude#v1.0.0
 ```
 
 The plugin's bundled scripts are stdlib-only Python — there is no separate `rhiza` CLI to install. Everything you need beyond `uv`, `git`, and `make` comes from the plugin, and the tasks your project runs come from `rhiza-task`, which `uvx` fetches on demand at the version the template pins.
@@ -50,7 +50,7 @@ Navigate to your project directory and, in Claude Code, run:
 - **Language** — `python` (the default), `rust`, or `go`. This chooses both the language layer you sync and the profile you get: Python repos get `github-project`/`gitlab-project`, Rust gets `rust-local`, and Go gets `go-local`
 - **Template repository** — `Jebel-Quant/rhiza` by default, or any `owner/repo` you name. That one template serves all three languages, layering `python-core`, `rust-core`, or `go-core` on the neutral `core`. It checks the template is reachable — and that it actually defines the profile it is about to write — before pointing at it, and pins its latest release as your starting `ref`
 
-It then writes `.rhiza/template.yml` — the pointer, and the only Rhiza config file your project needs — adds a skeleton for the language you chose (`uv init --lib` plus the `pyproject.toml` shape the template's gates require, or a `Cargo.toml`, or a `go.mod`) and license metadata, and opens a PR on a `rhiza_init_<date>` branch titled `chore: make repo rhiza-managed`. It never pushes to your default branch.
+It then writes `.rhiza/template.yml` — the pointer, and the only Rhiza config file your project needs — adds a skeleton for the language you chose (`uv init --lib` plus the `pyproject.toml` shape the template's gates require, or a `Cargo.toml`, or a `go.mod`) and license metadata, along with a committed lock file (`uv.lock`, or `Cargo.lock`) and a stub `mkdocs.yml`. Those two arrived in rhiza-claude v0.17.3, because without them the first update PR went red: the book workflow's `uv sync --frozen` found no lock, and the docs build had no root config to build from. It then opens a PR on a `rhiza_init_<date>` branch titled `chore: make repo rhiza-managed`. It never pushes to your default branch.
 
 The skeleton is not optional, and not decoration: the template ships no manifest of any kind, so without one the gates in step 4 fail outright — every task that builds or tests needs a `pyproject.toml`, `Cargo.toml`, or `go.mod` to work with, and on Python the `pytest-rhiza` checks assert a specific `[project]` shape.
 
@@ -78,9 +78,11 @@ Makefile
 cliff.toml
 ```
 
-Note how short that list is, and what is *missing* from it: no `.rhiza/rhiza.mk`, no `.rhiza/make.d/`, no `.rhiza/tests/`. Since v1.4.0 the template syncs configuration only; the tasks arrive from the pinned `rhiza-task` package and the conformance checks from `pytest-rhiza` (Lesson 11). The `Makefile` here is a 71-line shim whose job is to pin `RHIZA_TASK` and forward to that CLI.
+Note how short that list is, and what is *missing* from it: no `.rhiza/rhiza.mk`, no `.rhiza/make.d/`, no `.rhiza/tests/`. Since v1.4.0 the template syncs configuration only; the tasks arrive from the pinned `rhiza-task` package and the conformance checks from `pytest-rhiza` (Lesson 11). The `Makefile` here is a 75-line shim whose job is to pin `RHIZA_TASK` (and, since v1.14.0, the `UV_VERSION` it bootstraps) and forward to that CLI.
 
-Review that diff and merge it too. From here on, the same command is how you take every later template release — the mechanism described in Lesson 8.
+> **Adopting a repo that already has some of these files.** If your project already has its own `ruff.toml` or `.github/workflows/rhiza_ci.yml`, the lock does not list it, so the sync treats it as yours. Since rhiza-claude v1.0.0 the sync stops and names every such collision instead of overwriting it. Move the file, exclude it in `template.yml`, or hand it to the template explicitly; Lesson 8 covers all three.
+
+Review that diff and merge it too. From here on, every later template release arrives the same way. On GitHub you rarely need to start it yourself: PR #2 delivered `.github/workflows/rhiza_sync.yml`, which opens the next update PR once a day when a release is out. Give it a `GH_PAT` secret (Lesson 9) so that it can push workflow changes and so that CI runs on the PR it opens.
 
 ## Step 4: Choose your bundles or profile
 
@@ -95,7 +97,7 @@ Review that diff and merge it too. From here on, the same command is how you tak
 
 GitLab projects get `gitlab-project`, the same shape with GitLab's CI. There is also a `local` profile — `core`, `python-core`, `book` — for experiments and early-stage work with no hosted automation at all. Rust and Go repos get `rust-local` and `go-local`, which pair `core` with that language's layer and `book`; hosted CI for those two languages has not shipped yet.
 
-Anything outside your profile is opt-in by editing `template.yml` and running `/rhiza:update`. `renovate`, for automated dependency updates, is the one most projects add first — it is a bundle in its own right, not part of any profile. To see every available bundle with its description and dependencies, browse the template repo's [`bundles/` directory](https://github.com/Jebel-Quant/rhiza/tree/main/bundles) or the [bundle taxonomy](https://github.com/Jebel-Quant/rhiza/blob/main/docs/reference/BUNDLE_TAXONOMY.md).
+Anything outside your profile is opt-in by editing `template.yml` and running `/rhiza:update`. `renovate`, for automated updates of your project's own Python dependencies, is the one most projects add first. It is a bundle in its own right, not part of any profile. (Template updates do not need it: on GitHub the profile's `github` bundle already ships the daily sync workflow.) To see every available bundle with its description and dependencies, browse the template repo's [`bundles/` directory](https://github.com/Jebel-Quant/rhiza/tree/main/bundles) or the [bundle taxonomy](https://github.com/Jebel-Quant/rhiza/blob/main/docs/reference/BUNDLE_TAXONOMY.md).
 
 ## Step 5: Verify your setup
 
@@ -126,7 +128,7 @@ This installs your project dependencies, runs `local-setup.sh` if you have one, 
 
 ## Applying later template updates
 
-`/rhiza:init` is a one-time bootstrap; `/rhiza:update` is forever. Every later template release comes in exactly the way PR #2 did:
+`/rhiza:init` is a one-time bootstrap; the sync is forever. On GitHub the daily `rhiza_sync.yml` workflow opens a PR for each new non-major release by itself. When you want a release sooner, need a major bump, or are on GitLab, you run the same sync by hand:
 
 ```
 /rhiza:update
@@ -142,6 +144,7 @@ It bumps your `ref:` to the latest release (or one you name), syncs the changed 
 | `README.md`, `CLAUDE.md`, `mkdocs.yml` written or refreshed | `/rhiza:docs` |
 | To know what you have and whether you are behind | `/rhiza:status` |
 | Red CI on an open PR diagnosed and fixed on its branch | `/rhiza:remote` |
+| Open issues triaged, one PR per issue that has exactly one right fix | `/rhiza:fix` |
 | Shell completions for the tasks your pin exposes | `/rhiza:completions` |
 
 ## What you just got
@@ -151,7 +154,7 @@ Your project now has:
 - **CI/CD workflows** that run on push and pull requests — automatically testing your code across multiple Python versions.
 - **A pinned task runner** (`rhiza-task`, reachable as `make <task>`) with tasks for testing, linting, docs, benchmarking and more.
 - **Commit hooks** that enforce code quality on every commit, run through `prek`.
-- **A living-template link** to the upstream, kept current by running `/rhiza:update` when a new template version ships.
+- **A living-template link** to the upstream, kept current by the daily sync workflow (or by running `/rhiza:update`) when a new template version ships.
 
 None of this required manual configuration. It came from the template, and it stays up to date via the update mechanism described in Lesson 8.
 

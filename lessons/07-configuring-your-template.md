@@ -9,7 +9,7 @@ The recommended approach is to use a **profile** — a curated preset that expan
 ```yaml
 # .rhiza/template.yml (profile-based — recommended)
 repository: Jebel-Quant/rhiza
-ref: v1.8.0
+ref: v1.14.2
 language: python
 
 profiles:
@@ -25,7 +25,7 @@ For finer control, you can list bundles explicitly:
 ```yaml
 # .rhiza/template.yml (explicit bundles)
 repository: Jebel-Quant/rhiza
-ref: v1.8.0
+ref: v1.14.2
 language: python
 
 templates:
@@ -56,13 +56,13 @@ This is the GitHub repository that Rhiza treats as your template source. It can 
 ## `ref`
 
 ```yaml
-ref: v1.8.0
+ref: v1.14.2
 ```
 
 This pins your project to a specific version of the template. It accepts:
 
-- **A tag** (e.g. `v1.8.0`) — recommended. Gives you a stable, known version. Renovate can detect new releases and open version-bump PRs automatically.
-- **A branch** (e.g. `main`) — always fetches the latest commit on that branch. Useful during active development of a template, but means your project can receive breaking changes without a PR review step.
+- **A tag** (e.g. `v1.14.2`) — recommended. Gives you a stable, known version, and it is the only kind of ref the daily sync workflow will move: it opens a PR when a newer release exists.
+- **A branch** (e.g. `main`) — always fetches the latest commit on that branch. Useful during active development of a template, but your project can then receive breaking changes without a release to review against, and the sync workflow skips it with a warning.
 
 For production projects, always pin to a tag.
 
@@ -95,7 +95,7 @@ profiles:
 
 Using a profile means your bundle selection automatically stays consistent with what Rhiza recommends for that setup. You can still add extra bundles via `templates:` alongside a profile.
 
-> **`renovate` is in no profile.** Automated dependency updates are opt-in — if you want them, add `renovate` to `templates:` yourself (Lesson 9). There are also no `rust-github-project` or `go-github-project` profiles: hosted CI for those languages has not shipped, and naming a profile the template does not define writes cleanly and then fails your *first* `/rhiza:update` with "Profile 'X' was not found".
+> **`renovate` is in no profile.** Automated updates of your own dependencies are opt-in: if you want them, add `renovate` to `templates:` yourself (Lesson 9). Template updates are a separate matter, handled by the sync workflow in the `github` bundle. There are also no `rust-github-project` or `go-github-project` profiles: hosted CI for those languages has not shipped, and naming a profile the template does not define writes cleanly and then fails your *first* `/rhiza:update` with "Profile 'X' was not found".
 
 ## `templates` — explicit bundle selection
 
@@ -162,7 +162,7 @@ For most projects, start with the `github-project` or `gitlab-project` profile a
 | Licence headers and IP notices | `+ legal` |
 | Git LFS support | `+ lfs` |
 | Performance benchmarks | `+ benchmarks` |
-| Automated dependency updates | `+ renovate` (in no profile — always opt-in) |
+| Automated updates of your own Python dependencies | `+ renovate` (in no profile — always opt-in) |
 | An advisory Claude review on every PR | `+ github-quality-review` / `+ gitlab-quality-review` |
 
 When in doubt, start with `profiles: [github-project]`. You can always add bundles later — add them to `templates:` and run `/rhiza:update`.

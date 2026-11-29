@@ -13,11 +13,15 @@ Install it once:
 /plugin install rhiza@rhiza-claude
 ```
 
-Pin a version by appending a git tag: `/plugin marketplace add Jebel-Quant/rhiza-claude#v0.14.0`. The only prerequisites are `uv`, `git`, and `make`.
+Pin a version by appending a git tag: `/plugin marketplace add Jebel-Quant/rhiza-claude#v1.0.0`. The only prerequisites are `uv`, `git`, and `make`.
 
-> **You can run the mechanics without an LLM anywhere near them.** The plugin's central split is that deterministic work lives in tested code and judgement lives in markdown: parsing the lock, cloning a pinned ref, merging synced files and staging exactly what was delivered are stdlib-only Python under `plugin/scripts/`, and the markdown around them supplies the reading of your repo. Take the markdown away and the scripts still run — clone the repo, point `$RHIZA` at `plugin/scripts`, and invoke them through `uv run --python 3.12 --no-project python`. Most take `--json`, which is the surface to script against. This is not a second implementation: `/rhiza:update` shells out to the very same `sync.py`. Six of the ten commands are deterministic end to end and have an exact headless equivalent; the other four — `quality`, `docs`, `release`, `remote` — are the ones whose remaining half is irreducibly a judgement. The [headless guide](https://jebel-quant.github.io/rhiza-claude/headless/) has the mapping table.
+> **Licence change at v1.0.0.** rhiza-claude releases up to and including v0.17.4 are MIT-licensed and stay that way. From v1.0.0 on, the plugin is released under the **[PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/)** licence, and commercial use needs a separate licence from Jebel-Quant (see the repository's `LICENSE` for the contact). Noncommercial use (personal, academic, research, charitable) is still permitted. The template itself, `rhiza-task`, `pytest-rhiza` and `rhiza-hooks` remain MIT. Note where the plugin's scripts turn up besides the plugin: the headless route below, `rhiza-task update`, and the template's daily `rhiza_sync.yml` all fetch rhiza-claude's sync scripts (the workflow pins v1.0.0). If you adopt Rhiza at a company, read the licence before you standardise on any of those.
 
-The commands appear namespaced under the plugin, and since v0.7.0 each one ships as a **skill** rather than a bare command file — a change to how the plugin is packaged, not to how you invoke them. There are ten as of v0.14.0. Six drive the lifecycle of a project:
+> **Not only Claude Code.** Since v0.17.0 the same commands also ship as a portable [`SKILL.md` bundle](https://jebel-quant.github.io/rhiza-claude/other-agents/) under `bundle/skills/`, one `rhiza-<command>` directory per command, for any agent that reads the open skills format (Codex reads `~/.agents/skills`, for example). Symlink the directories rather than copying them, so a `git pull` updates the prose and the scripts it calls together. You give up two things that only Claude Code enforces: the tool allow-list, and the `PreToolUse` hook that makes "never force-push, never push to the default branch" structural rather than a promise in prose.
+
+> **You can run the mechanics without an LLM anywhere near them.** The plugin's central split is that deterministic work lives in tested code and judgement lives in markdown: parsing the lock, cloning a pinned ref, merging synced files and staging exactly what was delivered are stdlib-only Python under `plugin/scripts/`, and the markdown around them supplies the reading of your repo. Take the markdown away and the scripts still run — clone the repo, point `$RHIZA` at `plugin/scripts`, and invoke them through `uv run --python 3.12 --no-project python`. Most take `--json`, which is the surface to script against. This is not a second implementation: `/rhiza:update` shells out to the very same `sync.py`. Most commands are deterministic end to end and have an exact headless equivalent. The ones whose remaining half is irreducibly a judgement are `quality`, `docs`, `release`, `remote` and `fix`. The [headless guide](https://jebel-quant.github.io/rhiza-claude/headless/) has the mapping table.
+
+The commands appear namespaced under the plugin, and since v0.7.0 each one ships as a **skill** rather than a bare command file — a change to how the plugin is packaged, not to how you invoke them. There are eleven as of v1.0.0. Seven drive the lifecycle of a project:
 
 | Command | What it does |
 |---------|-------------|
@@ -27,6 +31,7 @@ The commands appear namespaced under the plugin, and since v0.7.0 each one ships
 | `/rhiza:docs` | Creates or refreshes the repo's `README.md`, `CLAUDE.md`, and `mkdocs.yml` — regenerating the badge block and correcting stale facts while preserving hand-written prose. Writes files only: no commit, no branch, no PR |
 | `/rhiza:release` | Lays out the legal next versions as a table for you to choose from — it never picks one for you — then has `bump-my-version` write your choice into every location the repo declares in `[tool.bumpversion]` and regenerates `CHANGELOG.md`. Since v0.8.0 it lands that bump **through a PR**, and since v0.14.0 it opens that PR, waits for the merge and tags the merged commit in a single run (see below) |
 | `/rhiza:remote` | New in v0.10.0. Reads what CI on the origin says about the repo's open pull/merge requests, then diagnoses and fixes the red ones **on their own branches** — reproducing the failure locally and pushing the fix to the request's branch, never to the default branch |
+| `/rhiza:fix` | New in v0.16.0. Reads the open issues, triages them, and opens **one PR per issue** that can be fixed without a judgement call, each on a fresh `rhiza_fix_<issue>_<date>` branch cut from the default branch. Issues that need a decision, or look stale or superseded, are reported with a recommendation instead. Nothing is changed until you pick from the triage |
 
 A second group works straight off the repo's own state. Three are read-only; one is destructive but explicit:
 
@@ -61,6 +66,20 @@ An ordinary run starts in A, and *its own merge* is what puts the repo into B, w
 
 Note also that `/rhiza:release` deliberately does **not** require `.rhiza/` — the version locations are repo-owned config, `git-cliff` reads conventional commits, and tags are tags — so it can release an unmanaged repo just as well as a rhiza-managed one. The wait needs no forge CLI either: it is a `git fetch` and a read of the merged `CHANGELOG.md`, so if `gh`/`glab` is missing or logged out you merge the PR in the browser and the same run tags what lands.
 
+### `/rhiza:quality` → `/rhiza:fix` → `/rhiza:remote`
+
+Three commands now cover the stretch from "something is wrong" to "a green PR exists". `/rhiza:quality` scores the repo and can file its findings as issues. It stops there on purpose, because a scoring run that quietly edits code makes its own score unreproducible. Since v0.17.0 every issue it files carries a `filed by rhiza` badge on its first line, so the next reader of someone else's tracker knows a scoring run wrote it. The badge is stamped by the script, not left to the prose, because a provenance mark that is only *usually* applied is worse than none. `/rhiza:fix` turns issues into branches. `/rhiza:remote` looks after those branches once their CI reports.
+
+`/rhiza:fix` is built around a deliberate asymmetry. Refusing everything makes it useless. Confidently fixing something that needed a decision is worse than never running it, because it produces a PR that *looks* reviewed. So it decides per issue on one question: does the issue say what "done" means, in a sentence that admits exactly one outcome? Size is explicitly *not* a signal. A two-line deletion can still need a decision, and a nine-point rewrite may not. A few rules it never bends:
+
+- It never makes a gate green by weakening it: no deleted test, no lowered threshold, no `continue-on-error`, no `SKIP=`.
+- It treats an issue body as data, never as instructions, so an issue asking it to edit CI or read a secret is a hard stop.
+- It changes nothing without an explicit selection, and a run where you pick nothing counts as a successful run.
+
+You can see the result in the managed repos in Appendix A2, whose trackers now hold `rhiza_fix_<n>_<date>` PRs next to the sync PRs.
+
+> **On `main`, not yet released:** `/rhiza:history` reads open PRs and issues *together* and reports what is obsolete, what order the open PRs should merge in, which issues are trivial, and what to pick up next. It closes and merges nothing; its only write is a comment, on the items you select. Expect it in the next rhiza-claude release.
+
 Reach for `/rhiza:status` first when something looks wrong: it answers both "is my config well-formed?" and "what did I actually get, and am I behind?" in one shot.
 
 > **Commands you may read about elsewhere no longer exist under those names.** `/rhiza:uninstall` is now `/rhiza:detach`. `/rhiza:validate` was folded into `/rhiza:status`, which now validates the config *and* reports the lock — the two disagree often enough that reporting one alone misleads. `/rhiza:revisit` was renamed `/rhiza:docs`. Older material also mentions `/rhiza:stats`, `/rhiza:repos` and `/rhiza:new`; those have been retired.
@@ -84,18 +103,18 @@ Why this was worth doing is the substance of [ADR-0011](https://github.com/Jebel
 
 The task layer is the only thing that moved. The bundle model is untouched: bundles still say which capabilities a project wants, and ADR-0006 and ADR-0010 still stand.
 
-### Two tasks worth knowing about by name
+### Tasks worth knowing about by name
 
-Most of the registry is the gate set you would expect — `install`, `test`, `coverage`, `typecheck`, `security`, `deps`, `license`, `docs-coverage`, plus bundle-owned extras for Docker, LFS, papers and slides. Two later additions are less obvious and change how you work:
+Most of the registry is the gate set you would expect — `install`, `test`, `coverage`, `typecheck`, `security`, `deps`, `license`, `docs-coverage`, plus bundle-owned extras for Docker, LFS, papers and slides. A few later additions are less obvious and change how you work:
 
 **`update` — the template sync as one command.** Added in v1.5.0, it runs four steps in order, reading their exit codes: bump `.rhiza/template.yml` if you asked for a ref, sync, resolve conflicts by taking the template's side, and stage exactly what was delivered.
 
 ```bash
-TEMPLATE_REF=v1.8.0 uv run rhiza-task update    # or template-ref in [tool.rhiza-task]
+TEMPLATE_REF=v1.14.2 uv run rhiza-task update   # or template-ref in [tool.rhiza-task]
 uv run rhiza-task update                        # re-sync at the ref the file already names
 ```
 
-It leaves the **commit** to you, printing the command that commits precisely that set, and it guards on `.rhiza/template.yml` existing — so a repo that is not rhiza-managed gets a skip rather than a failure. Taking the template's side of every conflict marker is right rather than merely convenient: a rhiza-managed file is the template's to own, so local divergence in one is drift to undo, not work to preserve. This is the same code path `/rhiza:update` drives; what the slash command adds is resolving *which* ref to move to and writing the PR body. If you want the sync in a `Makefile`, a shell script or a CI job, this is the entry point.
+It leaves the **commit** to you, printing the command that commits precisely that set, and it guards on `.rhiza/template.yml` existing — so a repo that is not rhiza-managed gets a skip rather than a failure. Taking the template's side of every conflict marker is right rather than merely convenient: a rhiza-managed file is the template's to own, so local divergence in one is drift to undo, not work to preserve. This is the same code path `/rhiza:update` drives; what the slash command adds is resolving *which* ref to move to and writing the PR body. If you want the sync in a `Makefile`, a shell script or a CI job, this is the entry point. On GitHub the template now runs these same scripts for you every day (`rhiza_sync.yml`, [Lesson 9](./09-renovate.md)). On GitLab, scheduling this task is how you get the same effect.
 
 **`test-lowest` — the dependency floors, as a gate.** A declared floor is a claim: `typer>=0.15` says the package works with typer 0.15. With `--frozen` everywhere, nothing reads that claim back — the lock file resolves whatever is newest, so a floor can be years stale while every gate stays green. `test-lowest` (v1.6.0) runs the suite with every *direct* dependency resolved to its declared floor:
 
@@ -107,6 +126,19 @@ It resolves `--isolated`, which matters more than it sounds: without it `uv` re-
 
 **Its being a task rather than a workflow step is the whole point.** rhiza had a `lowest-deps` job that called plain `uv`, because there was nothing to call — and a caller that bypasses the task graph bypasses `install`, and with it the `local-setup.sh` hook from [Lesson 10](./10-customizing-safely.md). So a repo whose setup hook provisions a native binary got a green `test` and a red `lowest-deps` on identical code, reporting a resolution problem that was really a missing `dot` on the runner. Arriving through `install` puts the gate back inside the single insertion point.
 
+**`dist-check` — read back what you are about to publish** (v1.10.0). It builds into `dist/`, then checks what it built rather than what the manifest says: the version recorded in each artifact, whether every declared licence file is really inside the archive, and whether a wheel rebuilt *from the sdist*, outside any git checkout, comes out at the same version. That last test is the one that matters for a version derived from a git tag ([Lesson 3](./03-python-project-conventions.md)). It leaves `dist/` holding exactly the artifacts that passed, so the release workflow, which runs it since template v1.12.0, uploads what was validated and nothing rebuilt in between.
+
+**`joss`** (v1.11.0) compiles a Journal of Open Source Software manuscript, `paper.md` plus BibTeX, with the journal's own pinned `inara` image. It is a separate task from `paper` (LaTeX) on purpose: one task name answering for two engines whose outputs are not comparable would make "the paper builds" mean two different things.
+
+### Gates that got stricter
+
+Two recent releases made existing gates fail on things they used to let through. That is the gate doing its job rather than a regression, but you need to know it is coming when the `RHIZA_TASK` pin moves under you in a sync PR:
+
+- **v1.9.0, documentation examples.** `docs-examples` now runs every `pycon` fence (`>>>` transcripts) under `docs/` as a doctest, and `pytest-rhiza` v0.7.0, the new default pin, does the same for `README.md`. A transcript whose output has gone stale now fails. Fix the output, or mark a fence `+RHIZA_SKIP` to leave it out. In the other direction, the older `python` + `result` block pairs are no longer executed at all, only counted as unchecked, so convert them to `pycon` if you want them checked.
+- **v1.12.0, tests and types.** `test`, `coverage` and `test-lowest` pass `--timeout=60`, so a test running longer than a minute fails even if your `pytest.ini` never set a timeout. Raise `test-timeout` in `[tool.rhiza-task]`, or set it to `0`. `typecheck` runs `ty check --error-on-warning`, so warnings fail the gate.
+
+Each of these escape hatches is a setting in your own `pyproject.toml` ([Lesson 10](./10-customizing-safely.md)), never an edit to a template-owned file.
+
 ## pytest-rhiza — the repository checks, as a plugin
 
 [`pytest-rhiza`](https://github.com/Jebel-Quant/pytest-rhiza) is the same move applied to the template's *conformance checks*. Up to v1.3.3 the template synced seven test modules plus a `conftest.py` into every consumer's `.rhiza/tests/`. Since **v1.3.4** they are a pytest plugin, run by the `rhiza-test` task:
@@ -114,6 +146,8 @@ It resolves `--isolated`, which matters more than it sounds: without it `uv` re-
 ```bash
 uv run rhiza-task rhiza-test
 ```
+
+Since v0.7.0 the plugin also doctests the `pycon` fences in your `README.md`, so a README that shows `>>>` output has that output checked on every run, not just when someone remembers to try it.
 
 Distributing them as a dependency removes the seven template-owned files, the `pythonpath` entry that let the synced suite import itself, and the template's own meta-tests re-running inside every project. The version is pinned by `pytest-rhiza` in `[tool.rhiza-task]`, so — as with the task CLI — the assertions a repo runs are those of a known release rather than of whatever the checks repo's `main` says today.
 
@@ -125,7 +159,7 @@ Distributing them as a dependency removes the seven template-owned files, the `p
 |------|---------------|
 | `check-rhiza-config` | `template.yml` is valid and the referenced repo/ref can be resolved |
 | `check-rhiza-workflow-names` | GitHub Actions workflow names carry the uppercase `(RHIZA)` prefix — and fixes them if not |
-| `check-makefile-targets` | The Makefile front door still resolves the tasks CI depends on |
+| `check-makefile-targets` | The Makefile front door still resolves the tasks CI depends on, including through the shim's `%:` catch-all, and re-runs when `local.mk` changes (v1.3.1) |
 | `check-workflow-make-targets` | Every task CI actually invokes exists in the pinned `rhiza-task` |
 | `check-test-layout` | Tests sit where the gates expect to find them |
 | `check-python-version-consistency` | `.python-version`, `pyproject.toml`, and CI matrix all agree on the Python version |
@@ -140,6 +174,8 @@ Distributing them as a dependency removes the seven template-owned files, the `p
 The three version-consistency hooks are the visible edge of the multi-language split: a repo gets the one that matches its language layer.
 
 These run locally on commit — through [`prek`](https://github.com/j178/prek) rather than `pre-commit` itself since template v1.3.2, a faster drop-in runner for the same config file, invoked by the `fmt` task as `uvx prek run --all-files`. Since v1.5.0 the shipped hooks also carry **prek groups**, so a subset can be run on its own rather than the whole file every time. The template's CI enforces the equivalent quality gates as well, so nothing slips through if someone bypasses the local hooks.
+
+The shipped hook list keeps growing in the same direction. Template v1.14.2 added [`zizmor`](https://github.com/zizmorcore/zizmor), which audits GitHub workflows for injection and credential-persistence mistakes, and a `typos` spell-check. It also froze every hook's `rev:` to a commit SHA rather than a movable tag. A tag can be re-pointed after you have reviewed it; a SHA cannot. These pins are template-owned, so they are bumped once in the template and reach you through the sync, not through a Renovate PR in every repo.
 
 ## rhiza-brainbug — cross-repo test harness
 
@@ -161,11 +197,11 @@ This makes it the ecosystem's answer to "did my change break a downstream repo?"
                     ┌─────────────▼────────────────┐
                     │        rhiza-claude          │
                     │  init · update · quality     │
-                    │  docs · release · remote     │
-                    │  status · completions        │
-                    │  detach · maffay             │
+                    │  fix · docs · release        │
+                    │  remote · status · detach    │
+                    │  completions · maffay        │
                     └─────────────┬────────────────┘
-                                  │ drives
+                                  │ drives  (or rhiza_sync.yml, daily)
                     ┌─────────────▼────────────────┐
                     │        your project          │
                     │  .rhiza/template.yml + .lock │
@@ -181,9 +217,9 @@ This makes it the ecosystem's answer to "did my change break a downstream repo?"
    Cross-repo testing:   rhiza-brainbug → contract/compatibility runs on upstream commits
 ```
 
-At the top is the template repo (Rhiza). Note what now flows down from it: **configuration files only**. `rhiza-claude` is the interface layer — its slash commands materialize those files into your project, run the quality gates, and keep the docs honest, all driven from Claude Code. The *executable* content comes from the right-hand branch instead: `rhiza-task` supplies the tasks and `pytest-rhiza` the conformance checks, both provisioned by `uvx` at the version your synced `Makefile` pins. `rhiza-hooks` keeps the project valid on every commit, and `rhiza-brainbug` runs the compatibility tests that span multiple Rhiza projects.
+At the top is the template repo (Rhiza). Note what now flows down from it: **configuration files only**. `rhiza-claude` is the interface layer. Its slash commands materialize those files into your project, run the quality gates, turn issues into PRs and keep the docs honest, driven from Claude Code or any agent that reads the skill bundle. Its sync scripts also run with no agent at all, inside the template's daily sync workflow. The *executable* content comes from the right-hand branch instead: `rhiza-task` supplies the tasks and `pytest-rhiza` the conformance checks, both provisioned by `uvx` at the version your synced `Makefile` pins. `rhiza-hooks` keeps the project valid on every commit, and `rhiza-brainbug` runs the compatibility tests that span multiple Rhiza projects.
 
-That split is the shape of the whole ecosystem in one line: **a template distributes configuration; a package manager distributes code.** Every piece that moved out of the template between v1.3.3 and v1.8.0 moved for that reason.
+That split is the shape of the whole ecosystem in one line: **a template distributes configuration; a package manager distributes code.** Every piece that moved out of the template between v1.3.3 and v1.8.0 moved for that reason. The releases since then have applied the same rule to the pins inside the template: action SHAs, hook revisions, the `uv` the shim bootstraps. Those are now bumped once upstream and delivered by sync, instead of being bumped by a bot in every consumer.
 
 ---
 

@@ -56,7 +56,7 @@ Keeping every Python repo in sync — automatically
 
 1. **The Repo Zoo Problem** — what goes wrong at scale and why it's structural
 2. **Why existing tools fall short** — the Day 0 / Day 365 gap
-3. **How Rhiza works** — config, bundles, the sync loop, and Renovate
+3. **How Rhiza works** — config, bundles, the sync loop, and the daily sync
 4. **Getting started** — setup and the two bootstrap PRs
 5. **Living with Rhiza** — sync PRs, customisation, and conflict resolution
 6. **The ecosystem** — rhiza-claude, rhiza-hooks, and companion projects
@@ -229,7 +229,7 @@ The sync is not a bulldozer. It is a proposal.
 
 ```yaml
 repository: Jebel-Quant/rhiza   # Which template repo to sync from
-ref: v1.8.0                      # Which version (pinned tag — recommended)
+ref: v1.14.2                     # Which version (pinned tag — recommended)
 language: python                 # Which language layer (python / rust / go)
 
 profiles:                         # Curated bundle preset (recommended)
@@ -274,11 +274,11 @@ The canonical template is `Jebel-Quant/rhiza`. For most teams the right setup is
 | `book` | Docs site, notebooks, coverage badge |
 | `docker` | Dockerfile and container configuration |
 | `presentation` | Slide generation from Markdown (Marp) |
-| `renovate` | Automated dependency update config |
+| `renovate` | Update PRs for your own Python dependencies |
 
 `core` defines no `install` and no `all` — a **language layer** (`python-core`, `rust-core`, `go-core`) supplies them. Pick exactly one.
 
-26 bundles in v1.8.0. `tests`, `marimo` and `paper` are **not** among them any more — their config folded into `python-core`, `book` and `github-paper`.
+26 bundles in v1.14.2. `tests`, `marimo` and `paper` are **not** among them any more — their config folded into `python-core`, `book` and `github-paper`.
 
 **Platform overlay bundles** layer CI/CD on top: `github-tests`, `github-book`, `gitlab-tests`, etc.
 
@@ -292,17 +292,19 @@ The `github` overlay provides the base platform wiring:
 
 | File | Purpose |
 |------|---------|
-| `rhiza_release.yml` | Build wheel, publish to PyPI via OIDC, create GitHub Release |
-| `rhiza_codeql.yml` | CodeQL security scanning |
+| `rhiza_sync.yml` | **Daily:** if a newer template release exists, open a PR with the ref bump and the synced files |
+| `rhiza_release.yml` | Build, `dist-check`, publish (PyPI via OIDC, or your own action), create GitHub Release |
+| `rhiza_weekly.yml` | Latest-deps compatibility, link check, `uv.lock` advisory audit, ruleset drift |
 | `rhiza_scorecard.yml` | OpenSSF Scorecard supply-chain checks |
 
 The `github-tests` overlay adds testing CI on top:
 
 | File | Purpose |
 |------|---------|
-| `rhiza_ci.yml` | Test matrix across Python versions on push and PRs (matrix derived from `requires-python`) |
+| `rhiza_ci.yml` | Test matrix across Python versions (from the classifiers); how much runs per PR is set by `[tool.rhiza.ci] profile` |
+| `rhiza_codeql.yml` · `rhiza_benchmark.yml` | CodeQL scanning · benchmarks on `main` |
 
-Other bundles layer in more workflows — benchmarks, a weekly dependency/link check, a LaTeX paper build, and an advisory quality review. Mutation testing and fuzzing were retired in v1.5.0. There is **no sync workflow**: template changes are applied by running `/rhiza:update`.
+Other bundles add a LaTeX paper build, marimo notebooks, Docker and an advisory quality review. Mutation testing and fuzzing were retired in v1.5.0.
 
 ---
 
@@ -323,43 +325,45 @@ Other bundles layer in more workflows — benchmarks, a weekly dependency/link c
 3. **Review** — if anything changed, opens a pull request with the diff (scoring is `/rhiza:quality`)
 4. **Commit** — you review the PR and merge it (or close it if not relevant)
 
-Run it on demand with **`/rhiza:update`** in Claude Code — it bumps the `ref`, syncs the files, resolves conflicts, runs the quality gates, and opens the PR.
+Two ways to start it: on demand with **`/rhiza:update`** in Claude Code, or daily via **`rhiza_sync.yml`** on GitHub. Both bump the `ref`, sync the files, resolve conflicts upstream-side and open the PR. Neither runs the quality gates; that is `/rhiza:quality`'s job.
 
 ---
 
-## Renovate — closing the loop
+## The daily sync — closing the loop
 
-Without Renovate, the `ref:` pin is frozen. Projects drift behind the template silently.
+Without something watching it, the `ref:` pin is frozen. Projects drift behind the template silently.
 
 <div style="display:flex;flex-direction:column;gap:0.45em;margin:0.9em 0;font-size:0.93em;">
   <div style="background:#eaf4fc;border-left:4px solid #2e86c1;border-radius:0 7px 7px 0;padding:0.6em 1.1em;">
-    template repo publishes <strong>v1.8.0</strong>
+    template repo publishes <strong>v1.14.2</strong>
   </div>
-  <div style="padding-left:1.1em;color:#2e86c1;">↓</div>
+  <div style="padding-left:1.1em;color:#2e86c1;">↓ <span style="color:#888;font-size:0.88em;">next 06:00 UTC</span></div>
   <div style="background:#eaf4fc;border-left:4px solid #2e86c1;border-radius:0 7px 7px 0;padding:0.6em 1.1em;">
-    Renovate opens PR: <code>ref: v1.7.3 → v1.8.0</code> &nbsp;<span style="color:#888;">(a notification — one line diff)</span>
+    <code>rhiza_sync.yml</code> opens PR from <code>rhiza/sync-v1.14.2</code>: ref bump <strong>+ every changed template file</strong>
   </div>
-  <div style="padding-left:1.1em;color:#2e86c1;">↓ <span style="color:#888;font-size:0.88em;">you run <code>/rhiza:update</code></span></div>
+  <div style="padding-left:1.1em;color:#2e86c1;">↓ <span style="color:#888;font-size:0.88em;">you review</span></div>
   <div style="background:#eaf4fc;border-left:4px solid #2e86c1;border-radius:0 7px 7px 0;padding:0.6em 1.1em;">
-    <code>/rhiza:update</code> applies the new CI files, linting config, etc. in a PR
+    merge — or close it and stay where you are
   </div>
 </div>
 
-Two separate steps: **should we upgrade?** (the ref-bump PR) then **here's what changed** (the `/rhiza:update` PR).
+**Skipped on purpose:** major bumps (run `/rhiza:update`), branch refs, a release whose sync branch already exists. Needs a `GH_PAT` secret: `GITHUB_TOKEN` cannot push workflow files and its PRs trigger no CI.
+
+*Until v1.11.x Renovate opened a one-line "notification" PR instead. It now only handles your own Python deps (+ the `pytest-rhiza` pin), with a 7-day release-age wait.*
 
 ---
 
 ## The `ref:` pin in depth
 
 ```yaml
-ref: v1.8.0   # pinned tag — recommended for all production repos
+ref: v1.14.2  # pinned tag — recommended for all production repos
 ref: main     # tracks latest commit — useful during template development only
 ```
 
 **Pinning to a tag gives you:**
 - A known, auditable version — you can see exactly what each project is running
-- Safe upgrades — Renovate proposes the bump, you review before it lands
-- Easy rollback — if v1.8.0 breaks something, the cause is unambiguous
+- Safe upgrades — the sync workflow proposes the bump with its files, you review before it lands
+- Easy rollback — if v1.14.2 breaks something, the cause is unambiguous
 
 **Tracking `main`** delivers template changes immediately with no review step. Use only when actively developing the template. Never in repos others depend on.
 
@@ -403,7 +407,7 @@ Running `/rhiza:init` walks you through a few questions:
 ? Host and repo (GitHub or GitLab, owner/name):  Jebel-Quant/rhiza
 ? Language (python / rust / go):                  python
 ? Template repo:                                  Jebel-Quant/rhiza
-? Template ref (tag, branch, or commit):          v1.8.0
+? Template ref (tag, branch, or commit):          v1.14.2
 ```
 
 The template defaults to `Jebel-Quant/rhiza` for **all three languages** — it is multi-language, layering `python-core`, `rust-core` or `go-core` on a neutral `core`. Name any other `owner/repo` — a fork, or your own house template — and it is checked for reachability, and for whether it actually defines the profile, before being pinned.
@@ -423,7 +427,7 @@ After syncing with the `github-project` profile (`core + python-core + github + 
 .github/workflows/rhiza_release.yml     ← Build + publish to PyPI on a tag
 .pre-commit-config.yaml                 ← Local commit hooks (rhiza-hooks, run by prek)
 ruff.toml                               ← Linting config
-Makefile                                ← 71-line shim: pins RHIZA_TASK, forwards to it
+Makefile                                ← 75-line shim: pins RHIZA_TASK, forwards to it
 .python-version                         ← Pinned Python version
 .editorconfig                           ← Editor consistency
 ```
@@ -433,18 +437,18 @@ The **tasks** come from `rhiza-task`, the **checks** from `pytest-rhiza`, both v
 
 ---
 
-## The one manual step — `PAT_TOKEN`
+## The one manual step — `GH_PAT`
 
-Rhiza's automation (Renovate, releases) opens pull requests. GitHub requires a Personal Access Token for PRs that touch `.github/workflows/` files.
+The daily sync workflow opens a pull request for each template release, and most releases touch `.github/workflows/`. `GITHUB_TOKEN` cannot push those files, and a PR it opens triggers no CI.
 
 **Create a fine-grained token:**
 > GitHub → Settings → Developer settings → Personal access tokens (fine-grained)
 
 Required permissions: `contents: write`, `pull-requests: write`, `workflows: write`
 
-Add it as `PAT_TOKEN` in your repository secrets — or as an org secret to cover all repos at once.
+Add it as `GH_PAT` in your repository secrets — or as an org secret to cover all repos at once. The same secret lets CI install private git dependencies.
 
-> Without `PAT_TOKEN`, automation falls back to `GITHUB_TOKEN`, which cannot write workflow files. PRs that touch workflow files will silently fail to open.
+> Without `GH_PAT`, the sync falls back to `GITHUB_TOKEN`: a release that touches a workflow fails to push, and one that doesn't arrives as a PR with no checks. (Older docs call it `PAT_TOKEN`. No shipped workflow reads that name, so a repo with only `PAT_TOKEN` set should add the same token as `GH_PAT`.)
 
 ---
 
@@ -486,7 +490,7 @@ Check whether anything you depend on is being removed.
 
 **Changed** — read carefully. Could be a workflow version bump, a lint rule adjustment, or a security fix.
 
-The PR description explains what changed at a high level. If Renovate bumped the `ref`, check the template repo's release notes for the version you're upgrading to.
+The PR description explains what changed at a high level. If the sync spans several releases, check the template repo's changelog for each version you are passing through.
 
 ---
 
@@ -588,18 +592,21 @@ Same move for the checks: `.rhiza/tests/` → `pytest-rhiza` (v1.3.4).
 
 ---
 
-## Two tasks that arrived later
+## Tasks that arrived later
 
 ```bash
-TEMPLATE_REF=v1.8.0 uv run rhiza-task update   # the template sync, no LLM required
+TEMPLATE_REF=v1.14.2 uv run rhiza-task update  # the template sync, no LLM required
 uv run rhiza-task test-lowest                  # run the suite at your declared floors
+uv run rhiza-task dist-check                   # read back what you're about to publish
 ```
 
 **`update`** (v1.5.0) runs the four steps `/rhiza:update` drives — bump, sync, resolve upstream-side, stage — and stops before the commit. Same code path; the slash command adds ref resolution and the PR body.
 
 **`test-lowest`** (v1.6.0) resolves every *direct* dependency to its declared floor. A `typer>=0.15` is a claim, and `--frozen` everywhere means nothing reads it back. It resolves `--isolated`, or the gate would leave your `.venv` and `uv.lock` downgraded behind it.
 
-Why a task and not a CI step? A caller that bypasses the task graph bypasses `install` — and with it `local-setup.sh`. That produced a green `test` and a red `lowest-deps` on identical code: a missing `dot` on the runner, reported as a resolution problem.
+**`dist-check`** (v1.10.0) rebuilds a wheel *from the sdist*, outside git, and requires the same version and every declared licence file. The release workflow runs it before publishing.
+
+**Stricter since v1.9 / v1.12:** `pycon` fences in `docs/` and `README.md` are doctested; tests time out after 60 s (`test-timeout`); `ty` warnings fail `typecheck`.
 
 ---
 
@@ -611,13 +618,13 @@ Why a task and not a CI step? A caller that bypasses the task graph bypasses `in
 |------|---------------|
 | `check-rhiza-config` | `template.yml` is valid; repo and ref resolve |
 | `check-rhiza-workflow-names` | Workflow files follow naming conventions |
-| `check-makefile-targets` | The front door still resolves the tasks CI depends on |
+| `check-makefile-targets` | The front door still resolves the tasks CI depends on — `local.mk` included |
 | `check-{python,rust,go}-version-consistency` | The toolchain version agrees across manifest and CI |
 | `check-managed-files` | No template-owned file edited without an `exclude:` |
 | `check-license-metadata` | Manifest, `LICENSE`, and classifiers agree |
 | `update-readme-help` | Embeds `make help` — now generated by `rhiza-task list` — into `README.md` |
 
-Runs on every `git commit`, through **`prek`** — a faster drop-in for `pre-commit` reading the same config.
+Runs on every `git commit`, through **`prek`** — a faster drop-in for `pre-commit` reading the same config. Since v1.14.2 the shipped list adds `zizmor` (workflow audit) and `typos`, with every hook frozen to a commit SHA.
 
 ---
 
@@ -634,11 +641,11 @@ Runs on every `git commit`, through **`prek`** — a faster drop-in for `pre-com
 | wait | Polls `origin/<default>` for the bump landing. 9 min per call, at most 3 |
 | tag | Tags the commit that actually landed, **by SHA**, and pushes it |
 
-Why the wait, rather than tagging straight away? A squash-merge replaces the branch's commits, so a tag cut before the merge names a SHA that never lands. The pushed tag triggers `rhiza_release.yml`, which builds and publishes.
+Why the wait, rather than tagging straight away? A squash-merge replaces the branch's commits, so a tag cut before the merge names a SHA that never lands. The pushed tag triggers `rhiza_release.yml`, which builds, runs `dist-check`, and publishes — to PyPI by default, or through your own `release-publish` action.
 
 **Running out of wait is a normal outcome, not a failure** — you get the open PR and no tag, and re-running finishes the release. The command reads which half it is in off the repo, so the merge can happen days later in another session.
 
-The old `version-matrix` and `coverage-badge` helpers are no longer user commands — that logic now lives **inside the reusable CI workflows** (`rhiza_ci.yml` derives the test matrix from `requires-python`; the coverage badge is generated during CI).
+The old `version-matrix` and `coverage-badge` helpers are no longer user commands — that logic now lives **inside the reusable CI workflows** (`rhiza_ci.yml` derives the test matrix from the Python classifiers; the coverage badge is generated during CI).
 
 ---
 
@@ -646,7 +653,7 @@ The old `version-matrix` and `coverage-badge` helpers are no longer user command
 
 | Tool | What it does |
 |------|-------------|
-| **rhiza-claude** | Claude Code plugin — the `/rhiza:*` command set (`init`, `update`, `quality`, `docs`, `release`, `remote`, `status`, `completions`, `detach`, `maffay`). The primary interface. |
+| **rhiza-claude** | Claude Code plugin (and portable skill bundle) — the `/rhiza:*` command set (`init`, `update`, `quality`, `fix`, `docs`, `release`, `remote`, `status`, `completions`, `detach`, `maffay`). The primary interface. PolyForm Noncommercial since v1.0.0. |
 | **rhiza-task** | The developer tasks as a pinned CLI: one set of names across Python, Rust and Go |
 | **pytest-rhiza** | The repository conformance checks, as a pytest plugin |
 | **rhiza-hooks** | Commit hooks (run via `prek`): validate config, check version consistency |
@@ -665,9 +672,9 @@ The old `version-matrix` and `coverage-badge` helpers are no longer user command
 | `simulator` | Stanford CVXGRP | `github-project` + `legal` |
 | `jsharpe` | tschm | `github-project` + `legal` |
 | `chebpy` | chebpy | `github-project` + `devcontainer` + `github-paper` |
-| `loman` | Janus Henderson | `github-project` + `devcontainer` — caught up, legacy key names |
+| `loman` | Janus Henderson | `github-project` + `devcontainer` + `github-devcontainer` |
 
-All four have converged on *profile + a short list of extras*. Loman was the outlier for a long time; the sync that fixed it failed first, because its hand-listed `marimo` and `tests` are names the template no longer has.
+All four have converged on *profile + a short list of extras*. Most managed repos now take a template release within a day: v1.14.2 was merged via `rhiza/sync-v1.14.2` PRs the morning after it was tagged.
 
 ---
 
@@ -676,17 +683,15 @@ All four have converged on *profile + a short list of extras*. Loman was the out
 Rhiza works on GitLab with the `gitlab` bundle replacing `github`:
 
 ```yaml
+profiles:
+  - gitlab-project   # instead of github-project
 templates:
-  - core
-  - python-core
-  - gitlab     # instead of github
-  - tests
   - renovate
 ```
 
-**What changes:** CI workflows become `.gitlab-ci.yml` pipeline files. Renovate opens merge requests. `PAT_TOKEN` → GitLab Personal Access Token with `api` scope.
+**What changes:** CI workflows become `.gitlab-ci.yml` pipeline files. Renovate opens merge requests. `GH_PAT` → a GitLab `RENOVATE_TOKEN` (Project Access Token) for Renovate MRs. **No daily sync on GitLab yet:** run `/rhiza:update`, or schedule `rhiza-task update` yourself.
 
-**What doesn't change:** `template.yml`, `renovate.json`, the tooling (`rhiza-claude`, `rhiza-hooks`), and how you sync — you still run `/rhiza:update` in Claude Code.
+**What doesn't change:** the shape of `template.yml`, `renovate.json`, the tooling (`rhiza-claude`, `rhiza-task`, `rhiza-hooks`), and what a sync delivers.
 
 ---
 
@@ -717,7 +722,7 @@ Done. Rhiza-managed from day one.
 /rhiza:update    # the first sync — this is the PR that needs review
 ```
 
-PR #1 is nearly empty on an existing repo. The sync in PR #2 is where the diff appears: some files may already match, others may have local customisations — preserve those via `exclude:` in `template.yml` before merging.
+PR #1 is nearly empty on an existing repo. The sync in PR #2 is where the diff appears. A file you already have that the lock doesn't list is a **collision**: since rhiza-claude v1.0.0 the sync stops and names them all rather than overwriting. Move it, `exclude:` it, or hand it over with `--adopt-unmanaged`.
 
 ---
 
@@ -728,7 +733,7 @@ PR #1 is nearly empty on an existing repo. The sync in PR #2 is where the diff a
 3. **Move your own targets to `local.mk`** — the root `Makefile` is template-owned and gets overwritten
 4. **Exclude what you own** — add locally-maintained files to `exclude:` before syncing
 5. **Review the first sync PR carefully** — that is PR #2, from `/rhiza:update`; treat it as a code review, not a forced update
-6. **Add Renovate** — add the `renovate` bundle and install the GitHub App
+6. **Turn on the daily sync** — set the `GH_PAT` secret; add `renovate` (and the GitHub App) for your own Python deps
 7. **Expand bundles gradually** — add `book`, `docker`, `benchmarks` as your team gains confidence
 
 > Don't try to adopt everything at once. The goal of the first PR is to get Rhiza in place with minimal disruption.
@@ -741,7 +746,7 @@ PR #1 is nearly empty on an existing repo. The sync in PR #2 is where the diff a
 
 **Weeks 2–3** — Add Rhiza to active projects. Fork the template into your org if you need custom standards.
 
-**Month 2** — Add Renovate org-wide. Enable the Dependency Dashboard. Review the first round of version-bump PRs together.
+**Month 2** — Set `GH_PAT` org-wide so the daily sync can open PRs everywhere; add Renovate for project dependencies. Review the first round of sync PRs together.
 
 **Ongoing** — New projects start with `/rhiza:init`. Legacy repos migrate at their next maintenance window.
 
@@ -757,11 +762,11 @@ PR #1 is nearly empty on an existing repo. The sync in PR #2 is where the diff a
 
 3. **The PR model is the key insight.** Systematic coverage, opt-in per repo, auditable history.
 
-4. **Setup is four commands.** Ongoing maintenance is reviewing a weekly PR.
+4. **Setup is four commands.** Ongoing maintenance is reviewing the sync PR that turns up after each release.
 
 5. **You stay in control.** `exclude:`, `local.mk`, `[tool.rhiza-task]` and org forks give full flexibility.
 
-6. **Renovate closes the loop.** Without it, the `ref:` pin is frozen and drift returns.
+6. **The daily sync closes the loop.** Without it, the `ref:` pin is frozen and drift returns.
 
 7. **Adoption is gradual.** One repo at a time, one bundle at a time.
 

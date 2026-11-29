@@ -1,222 +1,160 @@
-# Lesson 9 — Renovate
+# Lesson 9 — Staying Current: the Sync Workflow and Renovate
 
-[Renovate](https://docs.renovatebot.com/) is an open-source dependency update bot. It scans your repositories for version pins and opens pull requests whenever a newer version is available. For most projects that means bumping package versions in `requirements.txt` or `pyproject.toml`. For Rhiza-managed projects, it does one more thing: it watches the `ref:` in `.rhiza/template.yml` and tells you when a newer template release is available, so a new version never slips by unnoticed.
+A Rhiza-managed project pins two different kinds of version, and since template v1.12.0 they are kept current by two different tools:
 
-## The problem Renovate solves for Rhiza
+| What is pinned | Where | Kept current by |
+|----------------|-------|-----------------|
+| The **template** — CI workflows, the `Makefile` shim and `RHIZA_TASK`, pre-commit hooks, lint config | `ref:` in `.rhiza/template.yml` | the daily **`rhiza_sync.yml`** workflow (GitHub), or you running `/rhiza:update` |
+| Your **project's own dependencies**, plus the `pytest-rhiza` pin | `pyproject.toml` / `uv.lock`, `[tool.rhiza-task]` | **Renovate** (or Dependabot) |
 
-Consider what happens after you first bring a project onto the template with `ref: v1.3.2` pinned in your `template.yml`. Everything is wired up — CI, linting, releases. Six months later the template has moved on with security fixes, updated runner versions, and a new linting rule. Your project is still on `v1.3.2`.
+Earlier editions of this lesson gave both jobs to Renovate. It used to watch the `ref:` line too and open a one-line "notification" PR when a new template release appeared, which you then had to follow up with `/rhiza:update`. That arrangement is gone. The rest of this lesson explains what replaced it and why the split is cleaner.
 
-Without Renovate, nothing tells you. The template has moved, but your `ref:` is still pinned to the old version. You have to notice the new release yourself and run `/rhiza:update`. Across a handful of projects this is manageable. Across twenty or thirty it becomes the same problem Rhiza was built to solve in the first place: inconsistency through neglect.
+## The problem: a pin nobody moves
 
-Renovate closes this gap. It opens a PR whenever a new template release is tagged, so every project receives a signal that says: *there is a new version.* You still decide when to adopt it.
+Say you brought a project onto the template at `ref: v1.8.0`. CI, linting and releases are all wired up. Three months later the template has shipped security fixes, SHA-pinned actions, a stricter pytest configuration and a new release check. Your project is still on `v1.8.0`.
 
-## The two-part update flow
+Nothing tells you. Across a handful of projects you can notice by hand. Across twenty or thirty you get the same inconsistency-through-neglect that Rhiza exists to prevent. So *something* has to watch the pin.
 
-Rhiza separates *knowing a new version exists* from *applying what changed in it*. Renovate handles the first part — the notification. You handle the second by running `/rhiza:update`.
+## The daily sync workflow
 
-```
-template repo publishes v1.8.0
-         │
-         ▼
-Renovate opens PR: ref: v1.7.3 → v1.8.0   (notification only)
-         │
-         ▼ (you learn a new version exists)
-you run /rhiza:update in Claude Code
-         │
-         ▼
-ref bump + updated CI files, linting config, etc. land in one PR
-```
+The `github` bundle ships `.github/workflows/rhiza_sync.yml`, a small stub that calls a reusable workflow in the template repo once a day at 06:00 UTC (and on manual dispatch):
 
-The Renovate PR contains a single line change in `template.yml`. Merging it on its own does **not** apply the new template files — there is no sync workflow that reacts to it. It is a prompt. When you are ready, `/rhiza:update` performs the real update: it bumps the ref and materialises the changed files together in one reviewable PR. (You can also skip the Renovate signal entirely and run `/rhiza:status --check` to see whether you are behind, then `/rhiza:update`.)
+```yaml
+name: "(RHIZA) SYNC"
 
-## What a Renovate PR looks like
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
 
-When a new template release is published, Renovate opens a PR with a title like:
-
-```
-Update dependency Jebel-Quant/rhiza to v1.8.0
-```
-
-The diff is minimal:
-
-```diff
-# .rhiza/template.yml
- repository: Jebel-Quant/rhiza
--ref: v1.7.3
-+ref: v1.8.0
+jobs:
+  sync:
+    uses: jebel-quant/rhiza/.github/workflows/rhiza_sync.yml@v1.14.2
+    permissions:
+      contents: write
+      pull-requests: write
+    secrets:
+      GH_PAT: ${{ secrets.GH_PAT }}
 ```
 
-The PR body includes a changelog summary (when the template repo provides one), a confidence indicator based on how many other repos have already merged this update, and links to the release notes.
+Each run compares the `ref:` in `.rhiza/template.yml` with the template's newest release tag. If you are behind, it:
 
-When you see this PR:
-1. Check the template repo's [releases page](https://github.com/Jebel-Quant/rhiza/releases) for the release notes of the new version.
-2. Scan for breaking changes — especially if the bump spans multiple minor versions.
-3. Run `/rhiza:update` to actually adopt the version. It opens a follow-up PR with the file changes. (You can close the Renovate notification PR — `/rhiza:update` sets the ref itself.)
+1. bumps the `ref:` to that tag,
+2. syncs the template files using rhiza-claude's own stdlib-only scripts (`sync.py`, `resolve_conflicts.py`, `stage_synced.py`), pinned to a known rhiza-claude release,
+3. resolves conflicts by taking the template's side,
+4. stages **only** the paths `.rhiza/template.lock` records, and
+5. opens a PR from a branch named `rhiza/sync-<tag>`.
 
-## How Rhiza ships Renovate configuration
+**The PR is the real update.** The old Renovate PR was a one-line notification and merging it applied nothing. A sync PR carries the bumped ref *and* every changed file, the same content `/rhiza:update` would have produced, because it runs the same sync code. You review it the way [Lesson 8](./08-the-sync-lifecycle.md) describes and merge it.
 
-The `renovate` bundle in Rhiza provides a `renovate.json` file at the root of your project. This file is the Renovate configuration. It does three things:
+Three things it deliberately does **not** do:
 
-**1. Extends a base configuration**
+- **Major bumps are never automatic.** A move from `v1.x` to `v2.0.0` produces a warning in the run log and nothing else. You run `/rhiza:update` yourself and read that diff.
+- **One PR per release.** If the branch `rhiza/sync-v1.14.2` already exists, later runs leave it alone, so an unmerged sync PR is never duplicated or force-pushed over.
+- **Branch refs are skipped.** A project pinned to `main` or a commit SHA has opted out of release-based updates.
+
+### It needs a `GH_PAT`
+
+Set a `GH_PAT` repository secret: a fine-grained token with *Contents*, *Workflows* and *Pull requests* read/write, or a classic token with `repo` + `workflow`. Without it the workflow falls back to `github.token`, which runs into two GitHub rules:
+
+- `GITHUB_TOKEN` **cannot push changes under `.github/workflows/`**, and most template releases touch a workflow.
+- GitHub **does not start CI** on a PR opened with `GITHUB_TOKEN`, so the sync PR would sit there with no checks.
+
+Tokens expire. When sync pushes start failing with `refusing to allow ... workflow`, regenerate the token and update the secret. To check right away instead of waiting for 06:00: `gh workflow run rhiza_sync.yml`.
+
+> **The secret is forwarded by name, not with `secrets: inherit`.** GitHub only honours `inherit` when the caller sits in the same organisation or enterprise as the reusable workflow. From any other organisation the secret silently arrived empty. Every rhiza stub now spells its secrets out for that reason.
+
+### What it looks like in practice
+
+The workflow shipped in v1.12.0, and the effect shows in the projects in [Appendix A2](./A2-projects-using-rhiza.md). Template v1.14.2 was tagged on 27 November 2026. By the next morning, jquantstats, jsharpe and rhiza-hooks had each merged a PR from `rhiza/sync-v1.14.2`. Their v1.13.0 updates came from `/rhiza:update`, on branches named `rhiza_v1.13.0_<date>`, so you can tell the two routes apart from the branch name. A repo can use both: the workflow handles routine releases, and a maintainer who wants a release early runs the command.
+
+## What Renovate does now
+
+The `renovate` bundle still ships a `renovate.json`, with a narrower job. Its own description says it outright:
+
+> Consumer repos get update PRs for the Python dependencies in `pyproject.toml` / `uv.lock` only. Workflows, pre-commit hooks, the devcontainer, Dockerfiles and GitLab CI are template-owned: their pins are bumped here in rhiza and arrive through rhiza sync.
+
+The managers it enables are therefore exactly two:
 
 ```json
 {
-  "extends": ["config:recommended"]
+  "extends": [
+    "config:recommended",
+    ":automergeMinor",
+    ":dependencyDashboard",
+    ":maintainLockFilesWeekly",
+    ":semanticCommits",
+    ":pinDevDependencies"
+  ],
+  "minimumReleaseAge": "7 days",
+  "enabledManagers": ["pep621", "custom.regex"]
 }
 ```
 
-`config:recommended` is Renovate's maintained base preset. It sets sensible defaults: grouped minor/patch updates, separate major-version PRs, a reasonable schedule.
+### Why Renovate stopped touching template-owned files
 
-**2. Teaches Renovate to read `.rhiza/template.yml`**
+Until v1.14.0 the bundle also enabled the `github-actions`, `pre-commit`, `dockerfile`, `devcontainer` and `gitlabci` managers. In a consumer repo every one of those edits a file the template owns. Two things went wrong with that:
 
-Renovate does not know about `.rhiza/template.yml` by default — it is not a standard lockfile or manifest. The bundle includes a [custom regex manager](https://docs.renovatebot.com/modules/manager/regex/) that teaches Renovate to parse the file:
+- **The bump gets undone.** The next sync writes the template's version of the file over Renovate's edit, so the bump disappears.
+- **The bump cannot even be committed.** Since template v1.5.0 the `check-managed-files` hook refuses a commit that touches a path the lock records ([Lesson 10](./10-customizing-safely.md)), so the Renovate PR fails its own checks.
 
-```json
-{
-  "customManagers": [
-    {
-      "customType": "regex",
-      "managerFilePatterns": ["/(^|/)\\.rhiza/template\\.yml$/"],
-      "matchStrings": [
-        "repository:\\s*(?<depName>[^\\n]+)\\nref:\\s*(?<currentValue>[^\\n]+)"
-      ],
-      "datasourceTemplate": "github-releases",
-      "versioningTemplate": "semver"
-    }
-  ]
-}
-```
+The pins in those files are now bumped once, upstream in the template repo, and reach every consumer through the sync. One PR in one repo replaces one PR per consumer, and no consumer edits a file it does not own. The `github` bundle's `dependabot.yml` was narrowed the same way: only the `uv` ecosystem, with the same reasoning in its header comment.
 
-This tells Renovate:
-- Look in `.rhiza/template.yml`
-- Extract the `repository:` field as the dependency name (e.g. `Jebel-Quant/rhiza`)
-- Extract the `ref:` field as the current version
-- Check the GitHub releases API for newer semver releases
-- Open a PR when one is found
+For the same reason the `ref:` manager was removed when `rhiza_sync.yml` arrived. It bumped `ref:` without syncing any files, and it would now duplicate the sync workflow's PR.
 
-You do not need to write or maintain this regex yourself — it ships with the `renovate` bundle and is kept up to date by Rhiza.
+### The one custom manager left: `pytest-rhiza`
 
-**3. Teaches Renovate to read the `pytest-rhiza` pin**
-
-Since template v1.3.4 the repository conformance checks are a package rather than a synced folder, pinned in `[tool.rhiza-task]`:
+The conformance checks are a package pinned in `[tool.rhiza-task]` ([Lesson 11](./11-the-rhiza-ecosystem.md)), and that pin is the consumer's to move:
 
 ```toml
 [tool.rhiza-task]
-pytest-rhiza = "pytest-rhiza==0.5.0"
+pytest-rhiza = "pytest-rhiza==0.7.1"
 ```
 
-No built-in manager reads that table — `pep621` sees only the dependency arrays — so the bundle ships a second custom manager, with a `pypi` datasource, that matches it. Without one, that pin would only ever age.
+No built-in manager reads that table (`pep621` sees only the dependency arrays), so the bundle keeps one custom regex manager with a `pypi` datasource that matches it. Without it the pin would only ever age.
 
-> **A custom manager whose file pattern matches nothing reports no error.** It just quietly stops finding updates. This one used to target `RHIZA_CHECKS_VERSION` in `.rhiza/make.d/quality.mk`, and went silently dead when the make layer retired in v1.4.0 — nothing failed; the pin simply stopped moving until someone noticed. It is worth checking, after any update that relocates files, that your custom managers still match something.
+> **A custom manager whose file pattern matches nothing reports no error.** It quietly stops finding updates. This one used to target `RHIZA_CHECKS_VERSION` in `.rhiza/make.d/quality.mk`. It went silently dead when the make layer retired in v1.4.0: nothing failed, and the pin simply stopped moving until someone noticed. After any update that relocates files, check that your custom managers still match something.
+
+### A week's wait on third-party releases
+
+`minimumReleaseAge: "7 days"` (Dependabot's `cooldown: default-days: 7` is the equivalent) holds every new third-party release back a week before Renovate proposes it. Combined with `:automergeMinor`, that delay is the defence: a compromised release has a week to be noticed and yanked before it could be merged unreviewed. Security updates bypass the wait. Packages released from Jebel-Quant itself, currently `pytest-rhiza`, are exempted with `minimumReleaseAge: "0 days"`. For a package you control, the release-then-bump flow is the normal way a new check reaches its users, and a week's wait would only delay it.
 
 ## Enabling Renovate
 
 ### Option 1 — The Renovate GitHub App (recommended for most teams)
 
-The quickest way to start is the [Renovate GitHub App](https://github.com/apps/renovate). Install it, grant it access to your repositories, and it will start scanning for `renovate.json` on its next run (usually within a few hours). No self-hosting, no tokens to manage.
+The quickest way to start is the [Renovate GitHub App](https://github.com/apps/renovate). Install it and grant it access to your repositories. It picks up `renovate.json` on its next run, usually within a few hours. There is nothing to self-host and no token to manage.
 
-On first activation, Renovate opens a **Dependency Dashboard** issue in your repo. This issue lists every pending update and lets you trigger or silence individual PRs on demand. Keep it — it is the easiest way to see the state of all pending dependency updates at a glance.
+On first activation Renovate opens a **Dependency Dashboard** issue listing every pending update, where you can trigger or silence individual PRs. Keep it: it is the easiest place to see the state of all pending dependency updates at a glance.
 
 ### Option 2 — Self-hosted Renovate
 
-For organisations that cannot or prefer not to grant third-party app access, Renovate can be self-hosted. The standard approach uses the [official Docker image](https://docs.renovatebot.com/getting-started/running/) inside a scheduled CI job:
-
-```yaml
-# .github/workflows/renovate.yml
-name: Renovate
-on:
-  schedule:
-    - cron: '0 3 * * 1'   # every Monday at 03:00 UTC
-  workflow_dispatch:
-
-jobs:
-  renovate:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: renovatebot/github-action@v40
-        with:
-          token: ${{ secrets.RENOVATE_TOKEN }}
-```
-
-You control the token scope, run frequency, and log verbosity. The trade-off is that you manage the infrastructure and the workflow file yourself.
+Organisations that cannot or prefer not to grant third-party app access can self-host Renovate. The standard approach runs the [official Docker image](https://docs.renovatebot.com/getting-started/running/) in a scheduled CI job. You control the token scope, run frequency and log verbosity. The trade-off is that you maintain the workflow and the token yourself.
 
 ## Practical configuration options
 
-The `renovate.json` in your project is yours to extend. A few commonly useful settings:
+`renovate.json` is template-owned like any other synced file. If you need different Renovate behaviour, either exclude it in `template.yml` and own it ([Lesson 10](./10-customizing-safely.md)), or change it in your organisation's template fork so every project gets the change. Settings people commonly reach for:
 
-### Schedule
+- **`schedule`**, e.g. `["before 5am on Monday"]`, to review updates in a weekly batch rather than as they arrive.
+- **`prConcurrentLimit`**, to avoid a flood of PRs on first activation.
+- **`packageRules` with `groupName`**, to fold all minor and patch updates into one PR.
 
-By default Renovate runs on the schedule configured by the app or your workflow. You can restrict update PRs to specific windows:
-
-```json
-{
-  "schedule": ["before 5am on Monday"]
-}
-```
-
-This is useful for teams who want to review updates in batch on Monday mornings rather than receiving PRs throughout the week.
-
-### Automerge for patch updates
-
-If you trust your test suite and want zero-touch patch updates:
-
-```json
-{
-  "packageRules": [
-    {
-      "matchUpdateTypes": ["patch"],
-      "automerge": true
-    }
-  ]
-}
-```
-
-Only enable automerge once your CI is comprehensive. For the Rhiza `ref:` specifically, leave automerge off — the ref-bump PR is a notification, and merging it does not apply the new template files anyway. You want to read the release notes and then run `/rhiza:update` deliberately.
-
-### Grouping updates
-
-To receive one PR per week covering all dependencies rather than individual PRs:
-
-```json
-{
-  "packageRules": [
-    {
-      "groupName": "all non-major dependencies",
-      "matchUpdateTypes": ["minor", "patch"]
-    }
-  ]
-}
-```
-
-### Limiting PR count
-
-To avoid a flood of PRs on initial setup:
-
-```json
-{
-  "prConcurrentLimit": 5
-}
-```
+Leave `minimumReleaseAge` alone unless you have a better supply-chain defence. Turning it down to get updates sooner also lets a compromised release reach you sooner.
 
 ## Why this matters at Rhiza scale
 
-Rhiza exists because letting boilerplate drift across many repos is expensive. Renovate closes the last gap in that argument: without it, the `ref:` pin is effectively invisible unless someone remembers to check for new releases.
+With both pieces in place the lifecycle needs almost no manual scanning:
 
-With Renovate in place, the lifecycle runs with minimal manual scanning:
+1. The template repo ships a new release.
+2. Within a day, `rhiza_sync.yml` opens a PR carrying the bumped `ref:` and every changed template file in each subscriber repo.
+3. A reviewer reads the diff (and, across several releases, the template's changelog) and merges.
+4. Renovate meanwhile keeps the project's *own* dependencies moving, a week behind upstream on purpose.
 
-1. The template repo ships a new version.
-2. Renovate opens a one-line notification PR in every subscriber repo.
-3. A reviewer reads the release notes and decides whether to adopt it.
-4. Running `/rhiza:update` bumps the ref, applies the file changes, and opens a PR of template-owned files.
-5. The reviewer merges that update PR.
+Major template versions and branch-pinned projects are left to a human. Everything else no longer depends on someone remembering to check.
 
-No manual scanning of the template repo. No new release left unnoticed. Every project stays within a few weeks of the latest template — or opts out deliberately via the `exclude:` mechanism.
+## On GitLab
 
-For a team running ten or more Rhiza-managed repos, Renovate is not optional infrastructure. It is the notification layer that keeps the living-template model working at scale.
-
-## Renovate on GitLab
-
-Renovate supports GitLab natively. The `renovate.json` file does not need to change. The self-hosted workflow runs as a scheduled pipeline job. Renovate opens merge requests instead of pull requests, but the content and review process are identical. See [Appendix A1 — GitLab Users](./A1-gitlab-users.md) for the full GitLab setup.
+There is no GitLab counterpart to `rhiza_sync.yml` yet. A GitLab project learns about new template releases from `/rhiza:status --check`, or by running `/rhiza:update` (or `rhiza-task update`) on a schedule of its own choosing. The `renovate` bundle and the `gitlab` bundle's `rhiza_renovate.yml` job still work. Since the change above, they keep your Python dependencies current and **no longer open `ref:` bump merge requests**. See [Appendix A1 — GitLab Users](./A1-gitlab-users.md).
 
 ---
 
