@@ -101,7 +101,7 @@ The `book` workflow deploys to GitLab Pages. GitLab requires that the output of 
 
 **Python version matrix**
 
-The GitHub CI workflow uses a fully dynamic matrix (Python versions are read from `pyproject.toml` at runtime). GitLab has limited support for dynamic matrices, so the GitLab CI workflow uses a static list (`3.11`, `3.12`, `3.13`). If you need to test against a different set of versions, edit `.gitlab/workflows/rhiza_ci.yml` and add the file to `exclude:` in `template.yml` so the sync does not overwrite your change.
+The GitHub CI workflow uses a fully dynamic matrix (Python versions are read from `pyproject.toml` at runtime). GitLab has limited support for dynamic matrices, so the GitLab CI workflow uses a static list (`3.12`, `3.13`, `3.14`, `3.15`). If you need to test against a different set of versions, edit `.gitlab/workflows/rhiza_ci.yml` and add the file to `exclude:` in `template.yml` so the sync does not overwrite your change.
 
 ## Renovate on GitLab
 

@@ -13,7 +13,7 @@ Every project in the Rhiza ecosystem has a `pyproject.toml` at the root. This fi
 name = "my-project"
 version = "0.1.0"
 description = "A short description of what this project does."
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 
 dependencies = [
     "httpx>=0.27",
@@ -47,7 +47,7 @@ Key fields:
 [project]
 name = "my-project"
 dynamic = ["version"]
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 
 [build-system]
 requires = ["hatchling", "hatch-vcs"]

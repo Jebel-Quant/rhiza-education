@@ -113,7 +113,7 @@ jobs:
   test:
     strategy:
       matrix:
-        python-version: ['3.11', '3.12', '3.13']
+        python-version: ['3.12', '3.13', '3.14']
     steps:
       - uses: actions/setup-python@v5
         with:
